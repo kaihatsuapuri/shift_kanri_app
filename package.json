@@ -4,9 +4,13 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/check-node.cjs",
     "dev": "vite",
+    "predev:server": "node scripts/check-node.cjs",
     "dev:server": "node --watch --disable-warning=ExperimentalWarning server/index.js",
+    "prebuild": "node scripts/check-node.cjs",
     "build": "tsc -b && vite build",
+    "prestart": "node scripts/check-node.cjs",
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "lint": "oxlint",
     "preview": "vite preview"
