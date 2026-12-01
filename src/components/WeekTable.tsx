@@ -4,7 +4,6 @@ import { WEEKDAYS, addDays, fmtHours, formatRange, formatRequestTimes, hoursBetw
 import type { AppData } from '../lib/store'
 import { DUTIES } from '../../shared/duties.js'
 import { ShiftDialog } from './ShiftDialog'
-import { DutyAssign } from './DutyAssign'
 
 type Props = {
   weekStart: Date
@@ -42,7 +41,11 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
   const dayKeys = days.map(toDateKey)
   const weekKey = dayKeys[0]
+  // canEdit = 店長（全員分・備考・担当を編集できる）
   const canEdit = !me
+  const lock = data.locks.find((l) => l.weekStart === weekKey)
+  // スタッフは自分の行だけ、確定前の週だけ時間を変更できる
+  const canEditRow = (staffId: string) => canEdit || (me?.id === staffId && !lock)
 
   const shiftsOf = (staffId: string, date: string) =>
     data.shifts.filter((s) => s.staffId === staffId && s.date === date).sort((a, b) => a.start.localeCompare(b.start))
@@ -82,7 +85,7 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
             <td key={key} className={`slot ${key === today ? 'today' : ''}`}>
               <button
                 className="slot-btn"
-                disabled={!canEdit}
+                disabled={!canEditRow(s.id)}
                 onClick={() => setEditing({ staffId: s.id, date: key })}
                 aria-label={`${s.name} ${key} のシフト`}
               >
@@ -113,13 +116,25 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
   }
 
   if (data.staff.length === 0) {
-    return <p className="muted">{canEdit ? '「スタッフ」タブから追加すると、シフト表が表示されます。' : 'スタッフがいません。'}</p>
+    return <p className="muted">{canEdit ? '管理者画面の「スタッフ」から追加すると、シフト表が表示されます。' : 'スタッフがいません。'}</p>
   }
 
   const editingStaff = editing && data.staff.find((s) => s.id === editing.staffId)
 
   return (
     <>
+      <div className={`lock-banner no-print ${lock ? 'locked' : ''}`}>
+        {lock ? (
+          <>
+            🔒 この週のシフトは<strong>確定済み</strong>です
+            {canEdit ? '（店長は引き続き変更できます。確定の解除は管理者画面から）' : '。変更したいときは店長に相談してください。'}
+          </>
+        ) : canEdit ? (
+          <>この週は<strong>未確定</strong>です。スタッフは自分の行の時間を変更できます。</>
+        ) : (
+          <>この週は<strong>未確定</strong>です。<strong>自分の行</strong>のマスを押すと時間を変更できます。</>
+        )}
+      </div>
       <div className="sheet">
         <div className="sheet-title">シ フ ト 表</div>
         <div className="sheet-meta">
@@ -182,11 +197,9 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
         </div>
       </div>
 
-      {canEdit && <DutyAssign days={days} dayKeys={dayKeys} today={today} data={data} />}
-
       {canEdit && (
         <p className="muted small no-print">
-          マスをクリックしてシフトを入力（例：6.5-14）。備考欄もクリックで編集できます。「合計」はアルバイト、「(総合計)」は社員を含めた時間です。
+          マスをクリックしてシフトを入力（例：6.5-14）。備考欄もクリックで編集できます。担当の振り分けと週の確定は「管理者画面」から行います。
         </p>
       )}
 
@@ -196,6 +209,7 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
           date={editing.date}
           shifts={shiftsOf(editing.staffId, editing.date)}
           request={findReq(editing.staffId, editing.date)}
+          canEditDuties={canEdit}
           onClose={() => setEditing(null)}
           onSave={async (next) => {
             const ok = await data.saveDayShifts(

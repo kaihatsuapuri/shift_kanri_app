@@ -24,6 +24,13 @@ export type WeekNote = {
   note: string
 }
 
+/** 店長が確定した週（確定後は店長以外は変更できない） */
+export type WeekLock = {
+  weekStart: string // その週の月曜 YYYY-MM-DD
+  lockedAt: string
+  lockedBy?: string
+}
+
 /** スタッフが提出するシフト希望 */
 export type ShiftRequest = {
   id: string

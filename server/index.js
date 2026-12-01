@@ -222,7 +222,11 @@ export function createApp(db) {
       .prepare('SELECT staff_id AS staffId, week_start AS weekStart, note FROM week_notes')
       .all()
       .map((r) => ({ ...r }))
-    return { staff: staffRows(), shifts, requests, notes }
+    const locks = db
+      .prepare('SELECT week_start AS weekStart, locked_at AS lockedAt, locked_by AS lockedBy FROM week_locks')
+      .all()
+      .map((r) => ({ ...r }))
+    return { staff: staffRows(), shifts, requests, notes, locks }
   })
 
   route('POST', '/api/staff', async (req) => {
@@ -299,22 +303,67 @@ export function createApp(db) {
     return { ok: true }
   })
 
+  // その日を含む週の月曜（YYYY-MM-DD）
+  const weekStartOf = (d) => {
+    const [y, m, day] = d.split('-').map(Number)
+    const dt = new Date(Date.UTC(y, m - 1, day))
+    dt.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7))
+    return dt.toISOString().slice(0, 10)
+  }
+  const isLocked = (d) => Boolean(db.prepare('SELECT 1 FROM week_locks WHERE week_start = ?').get(weekStartOf(d)))
+
+  /**
+   * シフトの変更権限：
+   * - 店長はいつでも全員分を変更できる
+   * - スタッフは自分の行だけ、かつ店長が確定していない週だけ変更できる（担当は変えられない）
+   */
+  function checkShiftEdit(user, staffId, d) {
+    if (user.role === 'manager') return
+    if (staffId !== user.id) throw new HttpError(403, '自分のシフトしか変更できません')
+    if (isLocked(d)) throw new HttpError(403, 'この週のシフトは店長が確定済みのため変更できません')
+  }
+
   route('PUT', '/api/shifts/:id', async (req, _res, p) => {
-    requireManager(req)
+    const user = requireUser(req)
     const body = await readJson(req)
     const staff = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'staff'").get(String(body.staffId))
     if (!staff) throw bad('スタッフが見つかりません')
+    const d = date(body.date)
+    const existing = db.prepare('SELECT staff_id, date, duties FROM shifts WHERE id = ?').get(p.id)
+    if (existing) checkShiftEdit(user, existing.staff_id, existing.date)
+    checkShiftEdit(user, staff.id, d)
+    // 担当は店長だけが決める。スタッフが時間を変えても担当はそのまま
+    const dutyStr =
+      user.role === 'manager' ? duties(body.duties).join(',') : existing && existing.date === d ? existing.duties : ''
     db.prepare(
       `INSERT INTO shifts (id, staff_id, date, start_time, end_time, duties) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET staff_id = excluded.staff_id, date = excluded.date,
          start_time = excluded.start_time, end_time = excluded.end_time, duties = excluded.duties`,
-    ).run(p.id, staff.id, date(body.date), time(body.start), time(body.end), duties(body.duties).join(','))
+    ).run(p.id, staff.id, d, time(body.start), time(body.end), dutyStr)
     return { ok: true }
   })
 
   route('DELETE', '/api/shifts/:id', (req, _res, p) => {
-    requireManager(req)
+    const user = requireUser(req)
+    const existing = db.prepare('SELECT staff_id, date FROM shifts WHERE id = ?').get(p.id)
+    if (!existing) return { ok: true }
+    checkShiftEdit(user, existing.staff_id, existing.date)
     db.prepare('DELETE FROM shifts WHERE id = ?').run(p.id)
+    return { ok: true }
+  })
+
+  // 週の確定 / 確定解除（店長のみ）
+  route('PUT', '/api/locks/:weekStart', (req, _res, p) => {
+    const user = requireManager(req)
+    const ws = date(p.weekStart)
+    if (weekStartOf(ws) !== ws) throw bad('週の開始日（月曜）を指定してください')
+    db.prepare('INSERT OR IGNORE INTO week_locks (week_start, locked_by) VALUES (?, ?)').run(ws, user.name)
+    return { ok: true }
+  })
+
+  route('DELETE', '/api/locks/:weekStart', (req, _res, p) => {
+    requireManager(req)
+    db.prepare('DELETE FROM week_locks WHERE week_start = ?').run(p.weekStart)
     return { ok: true }
   })
 

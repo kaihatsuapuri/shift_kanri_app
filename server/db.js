@@ -53,6 +53,13 @@ export function openDb(file) {
       UNIQUE (staff_id, date)
     );
 
+    -- 店長が確定した週（確定後は店長以外は変更できない）
+    CREATE TABLE IF NOT EXISTS week_locks (
+      week_start TEXT PRIMARY KEY,  -- その週の月曜 YYYY-MM-DD
+      locked_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+      locked_by  TEXT
+    );
+
     -- シフト表の「備考」欄（スタッフ×週）
     CREATE TABLE IF NOT EXISTS week_notes (
       staff_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

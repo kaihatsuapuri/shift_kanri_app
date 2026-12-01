@@ -377,6 +377,7 @@ button.link.danger {
 
 .slot-btn:disabled {
   cursor: default;
+  opacity: 1; /* 編集できない行も薄くせず、紙と同じように読めるように */
 }
 
 .slot-btn:not(:disabled):hover {
@@ -478,6 +479,81 @@ button.link.danger {
 .sheet-table tfoot tr.grand th,
 .sheet-table tfoot tr.grand td {
   font-size: 0.75rem;
+}
+
+/* ---------- 確定・管理者画面 ---------- */
+.lock-banner {
+  font-size: 0.85rem;
+  padding: 8px 12px;
+  border-radius: 8px;
+  margin-bottom: 10px;
+  background: rgba(59, 108, 246, 0.08);
+}
+
+.lock-banner.locked {
+  background: rgba(43, 182, 115, 0.12);
+}
+
+.admin-head {
+  margin-bottom: 12px;
+}
+
+.admin-head h2 {
+  margin: 0 12px 0 0;
+}
+
+.sub-tabs .tab {
+  font-size: 0.9rem;
+}
+
+.week-label {
+  margin: 0 8px;
+  font-size: 1rem;
+}
+
+.lock-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(59, 108, 246, 0.05);
+}
+
+.lock-card.locked {
+  background: rgba(43, 182, 115, 0.1);
+  border-color: rgba(43, 182, 115, 0.4);
+}
+
+.lock-state {
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.section-title {
+  font-size: 0.95rem;
+  margin: 20px 0 6px;
+}
+
+.week-status {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.week-status li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.week-status li.current {
+  font-weight: 600;
 }
 
 /* ---------- 担当の振り分け ---------- */
@@ -603,6 +679,10 @@ button.link.danger {
   height: 12px;
   border-radius: 50%;
   border: 2px solid var(--duty);
+}
+
+.duty-toggle.readonly {
+  cursor: default;
 }
 
 .duty-toggle.on .duty-ring {

@@ -10,6 +10,8 @@ type Props = {
   request?: ShiftRequest
   onSave: (next: Shift[]) => void
   onClose: () => void
+  /** 担当（色丸）を変えられるのは店長だけ */
+  canEditDuties?: boolean
 }
 
 type Row = { id: string; text: string; duties: string[] }
@@ -17,7 +19,7 @@ type Row = { id: string; text: string; duties: string[] }
 const MAX_PER_DAY = 2
 
 /** 1人1日のシフト（最大2回）をまとめて編集 */
-export function ShiftDialog({ staff, date, shifts, request, onSave, onClose }: Props) {
+export function ShiftDialog({ staff, date, shifts, request, onSave, onClose, canEditDuties = true }: Props) {
   // 新規作成時は、本人の希望（午前＋午後の2回分も）を初期値にする
   const fromRequest: Row[] =
     request?.kind === 'available'
@@ -103,7 +105,17 @@ export function ShiftDialog({ staff, date, shifts, request, onSave, onClose }: P
               </div>
             </label>
             <div className="duties">
-              {DUTIES.map((d) => {
+              {!canEditDuties &&
+                r.duties.map((id) => {
+                  const d = DUTIES.find((x) => x.id === id)
+                  return d ? (
+                    <span key={id} className="duty-toggle on readonly" style={{ '--duty': d.color } as React.CSSProperties}>
+                      <span className="duty-ring" />
+                      {d.label}
+                    </span>
+                  ) : null
+                })}
+              {canEditDuties && DUTIES.map((d) => {
                 const on = r.duties.includes(d.id)
                 return (
                   <button

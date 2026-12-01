@@ -5,7 +5,7 @@ import { api, ApiError } from './lib/api'
 import { useAppData } from './lib/store'
 import { addDays, addMonths, startOfMonth, startOfWeek, toDateKey } from './lib/date'
 import { AuthScreen } from './components/AuthScreen'
-import { StaffPanel } from './components/StaffPanel'
+import { AdminView } from './components/AdminView'
 import { WeekTable } from './components/WeekTable'
 import { MonthView } from './components/MonthView'
 import { RequestView } from './components/RequestView'
@@ -37,7 +37,7 @@ export default function App() {
   return <Main me={auth.me} onLogout={() => setAuth({ state: 'login' })} />
 }
 
-type Tab = 'week' | 'month' | 'requests' | 'staff'
+type Tab = 'week' | 'month' | 'requests' | 'admin'
 
 function Main({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const [toast, setToast] = useState('')
@@ -80,12 +80,17 @@ function Main({ me, onLogout }: { me: Me; onLogout: () => void }) {
     }
   }
 
-  const tabs: [Tab, string][] = [
-    ['week', 'シフト表'],
-    ['month', '月表示'],
-    ['requests', isManager ? '希望一覧' : 'シフト希望'],
-    ...(isManager ? ([['staff', 'スタッフ']] as [Tab, string][]) : []),
-  ]
+  const tabs: [Tab, string][] = isManager
+    ? [
+        ['week', 'シフト表'],
+        ['month', '月表示'],
+        ['admin', '管理者画面'],
+      ]
+    : [
+        ['week', 'シフト表'],
+        ['month', '月表示'],
+        ['requests', 'シフト希望'],
+      ]
 
   const weekEnd = addDays(weekStart, 6)
   const ym = (d: Date) => `${d.getFullYear()}年${d.getMonth() + 1}月`
@@ -123,8 +128,14 @@ function Main({ me, onLogout }: { me: Me; onLogout: () => void }) {
 
       {data.loading ? (
         <p className="muted">読み込み中…</p>
-      ) : tab === 'staff' && isManager ? (
-        <StaffPanel data={data} />
+      ) : tab === 'admin' && isManager ? (
+        <AdminView
+          data={data}
+          today={today}
+          weekStart={weekStart}
+          setWeekStart={setWeekStart}
+          onOpenSheet={() => setTab('week')}
+        />
       ) : (
         <section className="panel">
           {tab === 'week' && (
@@ -136,6 +147,11 @@ function Main({ me, onLogout }: { me: Me; onLogout: () => void }) {
                 <h2>
                   {weekStart.getMonth() + 1}/{weekStart.getDate()} 〜 {weekEnd.getMonth() + 1}/{weekEnd.getDate()}
                 </h2>
+                {data.locks.some((l) => l.weekStart === toDateKey(weekStart)) ? (
+                  <span className="badge">🔒 確定済み</span>
+                ) : (
+                  <span className="badge warn">未確定</span>
+                )}
                 <button className="secondary" onClick={() => setWeekStart((d) => addDays(d, 7))}>
                   次週 →
                 </button>
@@ -173,7 +189,7 @@ function Main({ me, onLogout }: { me: Me; onLogout: () => void }) {
               />
             </>
           )}
-          {tab === 'requests' && (
+          {tab === 'requests' && !isManager && (
             <>
               <div className="row nav no-print">
                 <button className="secondary" onClick={() => setReqMonth((d) => addMonths(d, -1))}>

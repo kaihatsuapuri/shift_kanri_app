@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { Shift, ShiftRequest, Staff, WeekNote } from '../types'
+import type { Shift, ShiftRequest, Staff, WeekLock, WeekNote } from '../types'
 import { api } from './api'
 
-type Data = { staff: Staff[]; shifts: Shift[]; requests: ShiftRequest[]; notes: WeekNote[] }
-const EMPTY: Data = { staff: [], shifts: [], requests: [], notes: [] }
+type Data = { staff: Staff[]; shifts: Shift[]; requests: ShiftRequest[]; notes: WeekNote[]; locks: WeekLock[] }
+const EMPTY: Data = { staff: [], shifts: [], requests: [], notes: [], locks: [] }
 
 /**
  * サーバーのデータと操作をまとめたフック。
@@ -67,6 +67,8 @@ export function useAppData(onError: (msg: string) => void) {
         run(async () => {
           for (const it of items) await api('PUT', `/duties/${it.date}/${it.dutyId}`, { shiftId: it.shiftId })
         }),
+      lockWeek: (weekStart: string) => run(() => api('PUT', `/locks/${weekStart}`)),
+      unlockWeek: (weekStart: string) => run(() => api('DELETE', `/locks/${weekStart}`)),
       setNote: (staffId: string, weekStart: string, note: string) =>
         run(() => api('PUT', `/notes/${staffId}/${weekStart}`, { note })),
       upsertRequest: (req: ShiftRequest) => run(() => api('PUT', `/requests/${req.id}`, req)),
