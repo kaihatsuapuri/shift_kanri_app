@@ -4,6 +4,8 @@ import { WEEKDAYS, addDays, fmtHours, formatRange, formatRequestTimes, hoursBetw
 import type { AppData } from '../lib/store'
 import { DUTIES } from '../../shared/duties.js'
 import { POSITIONS } from '../../shared/positions.js'
+import { holidayName } from '../../shared/holidays.js'
+import { dayCoverage } from '../../shared/scheduler.js'
 import { ShiftDialog } from './ShiftDialog'
 
 type Props = {
@@ -17,7 +19,10 @@ type Props = {
 const dutyById = new Map(DUTIES.map((d) => [d.id, d]))
 
 /** 担当の色丸を重ねて表示（紙のシフト表で時間を色ペンで囲むのと同じ） */
-function ShiftText({ shift }: { shift: Shift }) {
+const posById = new Map(POSITIONS.map((p) => [p.id, p]))
+
+function ShiftText({ shift, showPos }: { shift: Shift; showPos?: boolean }) {
+  const pos = showPos && shift.position ? posById.get(shift.position) : undefined
   const colors = shift.duties.map((id) => dutyById.get(id)?.color).filter(Boolean) as string[]
   // 色の輪を内側から順に重ね、輪の間に紙色の隙間を入れる
   const shadow = colors
@@ -31,6 +36,11 @@ function ShiftText({ shift }: { shift: Shift }) {
       title={shift.duties.map((id) => dutyById.get(id)?.label).join('・') || undefined}
     >
       {formatRange(shift.start, shift.end)}
+      {pos && (
+        <span className="pos-mini no-print" style={{ color: pos.color }} title={pos.label}>
+          {pos.short}
+        </span>
+      )}
     </span>
   )
 }
@@ -65,6 +75,7 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
   const partIds = idsOf(parts)
 
   const weekShifts = data.shifts.filter((s) => s.date >= dayKeys[0] && s.date <= dayKeys[6])
+  const staffById = new Map(data.staff.map((x) => [x.id, x]))
   const partTotals = dayKeys.map((k) => dayHours(weekShifts.filter((s) => s.date === k && partIds.has(s.staffId))))
   const allTotals = dayKeys.map((k) => dayHours(weekShifts.filter((s) => s.date === k)))
   const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
@@ -123,7 +134,7 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
                       aria-label={`${s.name} ${key} ${formatRange(sh.start, sh.end)} に${active.label}`}
                       aria-pressed={sh.duties.includes(activeDuty)}
                     >
-                      <ShiftText shift={sh} />
+                      <ShiftText shift={sh} showPos={canEdit} />
                     </button>
                   ))}
                 </div>
@@ -136,7 +147,7 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
               >
                 {list.map((sh) => (
                   <span key={sh.id} className="slot-line">
-                    <ShiftText shift={sh} />
+                    <ShiftText shift={sh} showPos={canEdit} />
                   </span>
                 ))}
                 {req && (
@@ -239,9 +250,10 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
               <tr>
                 <th />
                 {days.map((d, i) => (
-                  <th key={dayKeys[i]} className={`${dayKeys[i] === today ? 'today' : ''} wd-${d.getDay()}`}>
+                  <th key={dayKeys[i]} className={`${dayKeys[i] === today ? 'today' : ''} wd-${d.getDay()} ${holidayName(dayKeys[i]) ? 'holiday' : ''}`}>
                     {d.getMonth() + 1}/{d.getDate()}
                     <br />({WEEKDAYS[d.getDay()]})
+                    {holidayName(dayKeys[i]) && <div className="hol">{holidayName(dayKeys[i])}</div>}
                     {dutyMode && (
                       <div className="unassigned no-print" title="まだ決まっていない担当">
                         {unassignedOn(dayKeys[i]).map((u) => (
@@ -264,6 +276,27 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
               {employees.map(renderRow)}
             </tbody>
             <tfoot>
+              {canEdit && data.settings && (
+                <tr className="coverage no-print">
+                  <th scope="row">配置チェック</th>
+                  {dayKeys.map((k) => {
+                    const c = dayCoverage(k, weekShifts.filter((x) => x.date === k), staffById, data.settings)
+                    return (
+                      <td key={k} className={c.shortages.length ? 'short' : 'ok'} title="時間帯ごとに、スキルが基準以上の人が必要人数いるか">
+                        {c.shortages.length
+                          ? c.shortages.map((x, i) => (
+                              <div key={i}>
+                                {x.band}
+                                {posById.get(x.position)?.short}-{x.lack}
+                              </div>
+                            ))
+                          : '✓'}
+                      </td>
+                    )
+                  })}
+                  <td />
+                </tr>
+              )}
               <tr className="sum">
                 <th scope="row">合 計</th>
                 {partTotals.map((h, i) => (

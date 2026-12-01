@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Shift, ShiftRequest, Staff } from '../types'
 import { formatDateJa, formatRange, formatRequestTimes, parseRange } from '../lib/date'
 import { DUTIES } from '../../shared/duties.js'
+import { POSITIONS } from '../../shared/positions.js'
 
 type Props = {
   staff: Staff
@@ -14,7 +15,7 @@ type Props = {
   canEditDuties?: boolean
 }
 
-type Row = { id: string; text: string; duties: string[] }
+type Row = { id: string; text: string; duties: string[]; position?: string }
 
 const MAX_PER_DAY = 2
 
@@ -33,7 +34,7 @@ export function ShiftDialog({ staff, date, shifts, request, onSave, onClose, can
   const initial: Row[] = shifts.length
     ? [...shifts]
         .sort((a, b) => a.start.localeCompare(b.start))
-        .map((s) => ({ id: s.id, text: formatRange(s.start, s.end), duties: s.duties }))
+        .map((s) => ({ id: s.id, text: formatRange(s.start, s.end), duties: s.duties, position: s.position }))
     : fromRequest.length
       ? fromRequest
       : [{ id: crypto.randomUUID(), text: '', duties: [] }]
@@ -52,7 +53,7 @@ export function ShiftDialog({ staff, date, shifts, request, onSave, onClose, can
         setError(`「${r.text}」は読み取れません。例：6.5-14、9-17.5、8:30-14`)
         return
       }
-      next.push({ id: r.id, staffId: staff.id, date, ...range, duties: r.duties })
+      next.push({ id: r.id, staffId: staff.id, date, ...range, duties: r.duties, position: r.position })
     }
     onSave(next)
   }
@@ -104,6 +105,23 @@ export function ShiftDialog({ staff, date, shifts, request, onSave, onClose, can
                 )}
               </div>
             </label>
+            {canEditDuties && (
+              <div className="row pos-pick">
+                <span className="muted small">ポジション</span>
+                {[{ id: '', label: '未指定', color: 'var(--muted)' }, ...POSITIONS].map((p) => (
+                  <button
+                    type="button"
+                    key={p.id || 'none'}
+                    className={`pos-btn ${(r.position ?? '') === p.id ? 'on' : ''}`}
+                    style={{ '--pos': p.color } as React.CSSProperties}
+                    onClick={() => update(i, { position: p.id || undefined })}
+                    aria-pressed={(r.position ?? '') === p.id}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="duties">
               {!canEditDuties &&
                 r.duties.map((id) => {

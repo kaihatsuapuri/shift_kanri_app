@@ -1,6 +1,7 @@
 import { WEEKDAYS, fmtHours, formatRange, hoursBetween, monthGridDays, toDateKey } from '../lib/date'
 import type { AppData } from '../lib/store'
 import type { Staff } from '../types'
+import { holidayName } from '../../shared/holidays.js'
 
 type Props = {
   month: Date
@@ -43,7 +44,10 @@ export function MonthView({ month, today, data, me, onOpenWeek }: Props) {
               className={`month-cell ${outside ? 'outside' : ''} ${key === today ? 'today' : ''}`}
               onClick={() => onOpenWeek(d)}
             >
-              <span className={`day-num wd-${d.getDay()}`}>{d.getDate()}</span>
+              <span className={`day-num wd-${holidayName(key) ? 0 : d.getDay()}`}>
+                {d.getDate()}
+                {holidayName(key) && <span className="hol-inline"> {holidayName(key)}</span>}
+              </span>
               {dayShifts.map((s) => {
                 const st = staffById.get(s.staffId)
                 return (

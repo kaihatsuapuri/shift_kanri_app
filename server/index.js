@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { DUTIES } from '../shared/duties.js'
 import { POSITIONS, SKILL_MAX } from '../shared/positions.js'
+import { normalizeSettings, proposeWeek } from '../shared/scheduler.js'
 import { openDb } from './db.js'
 import {
   clearLoginFailures,
@@ -133,6 +134,16 @@ export function createApp(db) {
     if (!Array.isArray(v) || v.some((d) => !DUTY_IDS.has(d))) throw bad('担当の指定が正しくありません')
     return [...new Set(v)]
   }
+  const POS_IDS = new Set(POSITIONS.map((x) => x.id))
+  const position = (v) => {
+    if (v === undefined || v === null || v === '') return ''
+    if (!POS_IDS.has(v)) throw bad('ポジションの指定が正しくありません')
+    return v
+  }
+  const loadSettings = () => {
+    const row = db.prepare("SELECT value FROM settings WHERE key = 'schedule'").get()
+    return normalizeSettings(row ? JSON.parse(row.value) : null)
+  }
   const staffKind = (v) => {
     if (v !== 'part' && v !== 'employee') throw bad('区分が正しくありません')
     return v
@@ -216,9 +227,9 @@ export function createApp(db) {
     const user = requireUser(req)
     const isManager = user.role === 'manager'
     const shifts = db
-      .prepare('SELECT id, staff_id AS staffId, date, start_time AS start, end_time AS end, duties FROM shifts')
+      .prepare('SELECT id, staff_id AS staffId, date, start_time AS start, end_time AS end, duties, position FROM shifts')
       .all()
-      .map((r) => ({ ...r, duties: r.duties ? r.duties.split(',') : [] }))
+      .map((r) => ({ ...r, duties: r.duties ? r.duties.split(',') : [], position: r.position || undefined }))
     const requests = db
       .prepare(
         `SELECT id, staff_id AS staffId, date, kind, start_time AS start, end_time AS end,
@@ -249,7 +260,7 @@ export function createApp(db) {
       }
       staff = staff.map((s) => ({ ...s, skills: skills.get(s.id) ?? {} }))
     }
-    return { staff, shifts, requests, notes, locks }
+    return { staff, shifts, requests, notes, locks, ...(isManager ? { settings: loadSettings() } : {}) }
   })
 
   route('POST', '/api/staff', async (req) => {
@@ -373,17 +384,21 @@ export function createApp(db) {
     const staff = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'staff'").get(String(body.staffId))
     if (!staff) throw bad('スタッフが見つかりません')
     const d = date(body.date)
-    const existing = db.prepare('SELECT staff_id, date, duties FROM shifts WHERE id = ?').get(p.id)
+    const existing = db.prepare('SELECT staff_id, date, duties, position FROM shifts WHERE id = ?').get(p.id)
     if (existing) checkShiftEdit(user, existing.staff_id, existing.date)
     checkShiftEdit(user, staff.id, d)
     // 担当は店長だけが決める。スタッフが時間を変えても担当はそのまま
     const dutyStr =
       user.role === 'manager' ? duties(body.duties).join(',') : existing && existing.date === d ? existing.duties : ''
+    // ポジションも店長だけが決める
+    const posStr =
+      user.role === 'manager' ? position(body.position) : existing && existing.date === d ? existing.position : ''
     db.prepare(
-      `INSERT INTO shifts (id, staff_id, date, start_time, end_time, duties) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO shifts (id, staff_id, date, start_time, end_time, duties, position) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET staff_id = excluded.staff_id, date = excluded.date,
-         start_time = excluded.start_time, end_time = excluded.end_time, duties = excluded.duties`,
-    ).run(p.id, staff.id, d, time(body.start), time(body.end), dutyStr)
+         start_time = excluded.start_time, end_time = excluded.end_time, duties = excluded.duties,
+         position = excluded.position`,
+    ).run(p.id, staff.id, d, time(body.start), time(body.end), dutyStr, posStr)
     return { ok: true }
   })
 
@@ -475,6 +490,120 @@ export function createApp(db) {
       throw e
     }
     return { ok: true }
+  })
+
+  // ---- AIシフト提案 ----
+  const num = (v, min, max, name) => {
+    const n = Number(v)
+    if (!Number.isFinite(n) || n < min || n > max) throw bad(`${name}は${min}〜${max}で指定してください`)
+    return n
+  }
+
+  route('PUT', '/api/settings', async (req) => {
+    requireManager(req)
+    const body = await readJson(req)
+    const bands = Array.isArray(body.bands) ? body.bands : []
+    if (!bands.length || bands.length > 8) throw bad('時間帯は1〜8個にしてください')
+    const clean = {
+      open: time(body.open),
+      close: time(body.close),
+      minSkill: num(body.minSkill, 1, SKILL_MAX, '任せられるスキル'),
+      includeNoRequest: Boolean(body.includeNoRequest),
+      maxWeeklyHours: num(body.maxWeeklyHours, 1, 80, '週の上限時間'),
+      minShiftHours: num(body.minShiftHours, 1, 12, '1回の最短時間'),
+      maxShiftHours: num(body.maxShiftHours, 1, 16, '1回の最長時間'),
+      bands: bands.map((b, i) => ({
+        id: String(b.id ?? `b${i}`).slice(0, 20),
+        label: str(b.label, '時間帯の名前', 10),
+        start: time(b.start),
+        end: time(b.end),
+        weekday: Object.fromEntries(POSITIONS.map((p) => [p.id, num(b.weekday?.[p.id] ?? 0, 0, 20, '必要人数')])),
+        busy: Object.fromEntries(POSITIONS.map((p) => [p.id, num(b.busy?.[p.id] ?? 0, 0, 20, '必要人数')])),
+      })),
+    }
+    if (clean.minShiftHours > clean.maxShiftHours) throw bad('1回の最短時間が最長時間より長くなっています')
+    db.prepare(
+      "INSERT INTO settings (key, value) VALUES ('schedule', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    ).run(JSON.stringify(clean))
+    return { ok: true }
+  })
+
+  const weekDays = (ws) => {
+    const [y, m, d] = ws.split('-').map(Number)
+    return Array.from({ length: 7 }, (_, i) => new Date(Date.UTC(y, m - 1, d + i)).toISOString().slice(0, 10))
+  }
+
+  // 提案を作る（保存はしない）
+  route('POST', '/api/proposal', async (req) => {
+    requireManager(req)
+    const body = await readJson(req)
+    const ws = date(body.weekStart)
+    if (weekStartOf(ws) !== ws) throw bad('週の開始日（月曜）を指定してください')
+    const dayKeys = weekDays(ws)
+    const skills = new Map()
+    for (const r of db.prepare('SELECT staff_id, position, level FROM staff_skills').all()) {
+      if (!skills.has(r.staff_id)) skills.set(r.staff_id, {})
+      skills.get(r.staff_id)[r.position] = r.level
+    }
+    const staff = staffRows().map((s) => ({ ...s, skills: skills.get(s.id) ?? {} }))
+    const requests = db
+      .prepare(
+        `SELECT staff_id AS staffId, date, kind, start_time AS start, end_time AS end,
+                start_time2 AS start2, end_time2 AS end2 FROM requests WHERE date BETWEEN ? AND ?`,
+      )
+      .all(dayKeys[0], dayKeys[6])
+      .map((r) => ({ ...r }))
+    const existing = db
+      .prepare(
+        `SELECT id, staff_id AS staffId, date, start_time AS start, end_time AS end, position FROM shifts
+          WHERE date BETWEEN ? AND ?`,
+      )
+      .all(dayKeys[0], dayKeys[6])
+      .map((r) => ({ ...r, position: r.position || undefined }))
+    const result = proposeWeek({
+      dayKeys,
+      staff,
+      requests,
+      existing,
+      settings: loadSettings(),
+      mode: body.mode === 'replace' ? 'replace' : 'fill',
+      seed: Number.isInteger(body.seed) ? body.seed : 1,
+    })
+    const coverage = Object.fromEntries(
+      Object.entries(result.coverage).map(([d, c]) => [d, { busy: c.busy, bands: c.bands, shortages: c.shortages }]),
+    )
+    return { shifts: result.shifts, coverage, notes: result.notes }
+  })
+
+  // 提案をシフト表に反映する
+  route('POST', '/api/proposal/apply', async (req) => {
+    requireManager(req)
+    const body = await readJson(req)
+    const ws = date(body.weekStart)
+    if (weekStartOf(ws) !== ws) throw bad('週の開始日（月曜）を指定してください')
+    const dayKeys = weekDays(ws)
+    const list = Array.isArray(body.shifts) ? body.shifts : []
+    if (list.length > 500) throw bad('シフトが多すぎます')
+    const staffIds = new Set(staffRows().map((s) => s.id))
+    const rows = list.map((s) => {
+      if (!staffIds.has(s.staffId)) throw bad('スタッフが見つかりません')
+      const d = date(s.date)
+      if (!dayKeys.includes(d)) throw bad('その週以外の日付が含まれています')
+      return [randomUUID(), s.staffId, d, time(s.start), time(s.end), position(s.position)]
+    })
+    const ins = db.prepare(
+      'INSERT INTO shifts (id, staff_id, date, start_time, end_time, duties, position) VALUES (?, ?, ?, ?, ?, \'\', ?)',
+    )
+    db.exec('BEGIN')
+    try {
+      if (body.mode === 'replace') db.prepare('DELETE FROM shifts WHERE date BETWEEN ? AND ?').run(dayKeys[0], dayKeys[6])
+      for (const r of rows) ins.run(...r)
+      db.exec('COMMIT')
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    }
+    return { ok: true, count: rows.length }
   })
 
   // シフト表の備考（空文字なら削除）

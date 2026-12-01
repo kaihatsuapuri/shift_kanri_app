@@ -5,8 +5,9 @@ import { DutyAssign } from './DutyAssign'
 import { RequestView } from './RequestView'
 import { StaffPanel } from './StaffPanel'
 import { SkillTable } from './SkillTable'
+import { ProposalView } from './ProposalView'
 
-type Sub = 'week' | 'requests' | 'staff'
+type Sub = 'ai' | 'week' | 'requests' | 'staff'
 
 type Props = {
   data: AppData
@@ -20,7 +21,7 @@ const md = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`
 
 /** 店長専用の管理者画面 */
 export function AdminView({ data, today, weekStart, setWeekStart, onOpenSheet }: Props) {
-  const [sub, setSub] = useState<Sub>('week')
+  const [sub, setSub] = useState<Sub>('ai')
   const [reqMonth, setReqMonth] = useState(() => addMonths(new Date(), 1))
   const ym = (d: Date) => `${d.getFullYear()}年${d.getMonth() + 1}月`
 
@@ -48,6 +49,7 @@ export function AdminView({ data, today, weekStart, setWeekStart, onOpenSheet }:
         <nav className="tabs sub-tabs" role="tablist">
           {(
             [
+              ['ai', '✨ AIシフト提案'],
               ['week', 'シフトの確定・担当'],
               ['requests', '希望一覧'],
               ['staff', 'スタッフ'],
@@ -59,6 +61,10 @@ export function AdminView({ data, today, weekStart, setWeekStart, onOpenSheet }:
           ))}
         </nav>
       </div>
+
+      {sub === 'ai' && (
+        <ProposalView data={data} weekStart={weekStart} setWeekStart={setWeekStart} onOpenSheet={onOpenSheet} />
+      )}
 
       {sub === 'week' && (
         <>

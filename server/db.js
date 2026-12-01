@@ -61,6 +61,12 @@ export function openDb(file) {
       PRIMARY KEY (staff_id, position)
     );
 
+    -- 店長の設定（AIシフト提案の必要人数など）
+    CREATE TABLE IF NOT EXISTS settings (
+      key   TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
     -- 店長が確定した週（確定後は店長以外は変更できない）
     CREATE TABLE IF NOT EXISTS week_locks (
       week_start TEXT PRIMARY KEY,  -- その週の月曜 YYYY-MM-DD
@@ -80,6 +86,11 @@ export function openDb(file) {
   const cols = db.prepare('PRAGMA table_info(requests)').all().map((c) => c.name)
   if (!cols.includes('start_time2')) {
     db.exec('ALTER TABLE requests ADD COLUMN start_time2 TEXT; ALTER TABLE requests ADD COLUMN end_time2 TEXT;')
+  }
+  const shiftCols = db.prepare('PRAGMA table_info(shifts)').all().map((c) => c.name)
+  if (!shiftCols.includes('position')) {
+    // そのシフトで入るポジション（キッチン等）。空なら未指定
+    db.exec("ALTER TABLE shifts ADD COLUMN position TEXT NOT NULL DEFAULT ''")
   }
   return db
 }

@@ -1,9 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Shift, ShiftRequest, Staff, WeekLock, WeekNote } from '../types'
 import { api } from './api'
+import type { ProposedShift, Settings, DayCoverage } from '../../shared/scheduler.js'
 
-type Data = { staff: Staff[]; shifts: Shift[]; requests: ShiftRequest[]; notes: WeekNote[]; locks: WeekLock[] }
+type Data = {
+  staff: Staff[]
+  shifts: Shift[]
+  requests: ShiftRequest[]
+  notes: WeekNote[]
+  locks: WeekLock[]
+  /** AIシフト提案の設定（店長にだけ届く） */
+  settings?: Settings
+}
 const EMPTY: Data = { staff: [], shifts: [], requests: [], notes: [], locks: [] }
+
+export type Proposal = {
+  shifts: ProposedShift[]
+  coverage: Record<string, Omit<DayCoverage, 'roles'>>
+  notes: string[]
+}
 
 /**
  * サーバーのデータと操作をまとめたフック。
@@ -69,6 +84,18 @@ export function useAppData(onError: (msg: string) => void) {
         run(async () => {
           for (const it of items) await api('PUT', `/duties/${it.date}/${it.dutyId}`, { shiftId: it.shiftId })
         }),
+      saveSettings: (settings: Settings) => run(() => api('PUT', '/settings', settings)),
+      /** 提案を作る（保存はしない） */
+      propose: async (weekStart: string, mode: 'fill' | 'replace', seed: number): Promise<Proposal | null> => {
+        try {
+          return await api<Proposal>('POST', '/proposal', { weekStart, mode, seed })
+        } catch (e) {
+          onError((e as Error).message)
+          return null
+        }
+      },
+      applyProposal: (weekStart: string, mode: 'fill' | 'replace', shifts: ProposedShift[]) =>
+        run(() => api('POST', '/proposal/apply', { weekStart, mode, shifts })),
       lockWeek: (weekStart: string) => run(() => api('PUT', `/locks/${weekStart}`)),
       unlockWeek: (weekStart: string) => run(() => api('DELETE', `/locks/${weekStart}`)),
       setNote: (staffId: string, weekStart: string, note: string) =>

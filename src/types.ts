@@ -17,6 +17,8 @@ export type Shift = {
   end: string // HH:mm
   /** 担当（色丸）の id */
   duties: string[]
+  /** このシフトで入るポジション（kitchen / drink / hall / back）。未指定なら空 */
+  position?: string
 }
 
 /** シフト表の備考欄（スタッフ×週） */
