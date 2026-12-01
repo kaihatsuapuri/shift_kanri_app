@@ -3,7 +3,9 @@ import { WEEKDAYS, addDays, formatRange, startOfWeek, toDateKey } from '../lib/d
 import type { AppData, Proposal } from '../lib/store'
 import { POSITIONS, SKILL_MAX } from '../../shared/positions.js'
 import { holidayName, isBusyDay } from '../../shared/holidays.js'
-import { DEFAULT_SETTINGS, normalizeSettings, type Settings } from '../../shared/scheduler.js'
+import { DEFAULT_SETTINGS, normalizeSettings, type ProposedShift, type Settings } from '../../shared/scheduler.js'
+import { CoverageReport } from './CoverageReport'
+import { FairnessReport } from './FairnessReport'
 
 type Props = {
   data: AppData
@@ -21,6 +23,8 @@ export function ProposalView({ data, weekStart, setWeekStart, onOpenSheet }: Pro
   const [seed, setSeed] = useState(1)
   const [proposal, setProposal] = useState<(Proposal & { weekKey: string; mode: 'fill' | 'replace' }) | null>(null)
   const [busy, setBusy] = useState(false)
+  // 理由を表示している提案シフト
+  const [picked, setPicked] = useState<ProposedShift | null>(null)
 
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
   const dayKeys = days.map(toDateKey)
@@ -33,7 +37,10 @@ export function ProposalView({ data, weekStart, setWeekStart, onOpenSheet }: Pro
     setSeed(nextSeed)
     const p = await data.propose(weekKey, mode, nextSeed)
     setBusy(false)
-    if (p) setProposal({ ...p, weekKey, mode })
+    if (p) {
+      setProposal({ ...p, weekKey, mode })
+      setPicked(null)
+    }
   }
 
   const apply = async () => {
@@ -164,10 +171,17 @@ export function ProposalView({ data, weekStart, setWeekStart, onOpenSheet }: Pro
                           {mine.map((x, i) => {
                             const p = posById.get(x.position)
                             return (
-                              <div key={i} className="p-new" style={{ '--pos': p?.color } as React.CSSProperties}>
+                              <button
+                                key={i}
+                                className={`p-new ${picked === x ? 'picked' : ''}`}
+                                style={{ '--pos': p?.color } as React.CSSProperties}
+                                onClick={() => setPicked(picked === x ? null : x)}
+                                aria-pressed={picked === x}
+                                title="押すと配置した理由を表示"
+                              >
                                 {formatRange(x.start, x.end)}
                                 <span className="pos-tag">{p?.short}</span>
-                              </div>
+                              </button>
                             )
                           })}
                         </td>
@@ -176,31 +190,58 @@ export function ProposalView({ data, weekStart, setWeekStart, onOpenSheet }: Pro
                   </tr>
                 ))}
               </tbody>
-              <tfoot>
-                <tr>
-                  <th scope="row">足りない所</th>
-                  {dayKeys.map((k) => {
-                    const c = current.coverage[k]
-                    return (
-                      <td key={k} className={c.shortages.length ? 'short' : 'ok'}>
-                        {c.shortages.length
-                          ? c.shortages.map((x, i) => (
-                              <div key={i}>
-                                {x.band} {posById.get(x.position)?.short}-{x.lack}
-                              </div>
-                            ))
-                          : '✓'}
-                      </td>
-                    )
-                  })}
-                </tr>
-              </tfoot>
             </table>
           </div>
           <p className="muted small">
             <span className="p-new-sample">新しい提案</span>　<span className="p-old">今のシフト</span>　 キ=キッチン ド=ドリンク ホ=ホール
-            裏=裏（在庫）。「昼 ホ-2」は昼の時間帯にホールが2人足りないという意味です。
+            裏=裏（在庫）。<b>提案のシフトを押すと、配置した理由が出ます。</b>
           </p>
+
+          {picked ? (
+            <div className="reason-card" role="region" aria-label="配置した理由">
+              <div className="reason-head">
+                <strong>
+                  {nameOf.get(picked.staffId)} ・ {picked.date.slice(5).replace('-', '/')} ・ {formatRange(picked.start, picked.end)}{' '}
+                  {posById.get(picked.position)?.label}
+                </strong>
+                <button className="link" onClick={() => setPicked(null)}>
+                  閉じる
+                </button>
+              </div>
+              <div className="muted small">なぜこの人をこの時間に配置したのか</div>
+              <ol>
+                {picked.reasons.map((r, i) => (
+                  <li key={i} className={r.startsWith('次点') ? 'runner' : ''}>
+                    {r}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ) : (
+            <details className="how">
+              <summary>AIの提案の考え方</summary>
+              <ul>
+                <li>足りないポジションのうち、任せられる人が少ないもの（埋めにくいもの）から埋めます。</li>
+                <li>キッチンが足りなければキッチン評価の高い人、ホールならホール評価の高い人を優先します。ピークの時間帯は評価をより重く見ます。</li>
+                <li>複数の業務ができる人は、専門の人で足りるときは温存し、人手が一番足りない所に回します。</li>
+                <li>新人は、同じポジションのベテランがいる時間帯にだけ入れます。ベテランがいない時間帯にはベテランを優先します。</li>
+                <li>週の勤務時間・土日祝・ピークの回数が、特定の人に偏らないようにします。</li>
+                <li>土日祝は必要人数を多くし、人手が足りないときも先に埋めます。</li>
+                <li>本人の希望（出勤できる時間）の範囲内だけで組み、「出勤できない」日や斜線の日には入れません。</li>
+              </ul>
+            </details>
+          )}
+
+          <CoverageReport dayKeys={dayKeys} coverage={current.coverage} />
+          <FairnessReport
+            data={data}
+            weekStart={weekStart}
+            title="提案どおりにした場合の公平性"
+            shifts={[
+              ...data.shifts.filter((x) => current.mode !== 'replace' || !dayKeys.includes(x.date)),
+              ...current.shifts.map((x, i) => ({ ...x, id: `p${i}`, duties: [] })),
+            ]}
+          />
         </div>
       )}
 
@@ -239,8 +280,28 @@ function SettingsEditor({ data }: { data: AppData }) {
           <input type="time" value={s.close} onChange={(e) => set({ close: e.target.value })} />
         </label>
         <label>
-          任せられるスキル（以上）
+          一人前（以上）
           <select value={s.minSkill} onChange={(e) => set({ minSkill: Number(e.target.value) })}>
+            {Array.from({ length: SKILL_MAX }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          ベテラン（以上）
+          <select value={s.veteranSkill} onChange={(e) => set({ veteranSkill: Number(e.target.value) })}>
+            {Array.from({ length: SKILL_MAX }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          新人でも入れる（以上）
+          <select value={s.traineeMinSkill} onChange={(e) => set({ traineeMinSkill: Number(e.target.value) })}>
             {Array.from({ length: SKILL_MAX }, (_, i) => i + 1).map((n) => (
               <option key={n} value={n}>
                 {n}
@@ -272,6 +333,7 @@ function SettingsEditor({ data }: { data: AppData }) {
             <tr>
               <th rowSpan={2}>時間帯</th>
               <th rowSpan={2}>時間</th>
+              <th rowSpan={2}>ピーク</th>
               <th colSpan={POSITIONS.length}>平日の必要人数</th>
               <th colSpan={POSITIONS.length} className="busy-col">
                 土日祝の必要人数
@@ -300,6 +362,14 @@ function SettingsEditor({ data }: { data: AppData }) {
                   <input type="time" value={b.start} onChange={(e) => setBand(i, { start: e.target.value })} aria-label={`${b.label}の開始`} />
                   〜
                   <input type="time" value={b.end} onChange={(e) => setBand(i, { end: e.target.value })} aria-label={`${b.label}の終了`} />
+                </td>
+                <td>
+                  <input
+                    type="checkbox"
+                    checked={b.peak}
+                    onChange={(e) => setBand(i, { peak: e.target.checked })}
+                    aria-label={`${b.label}はピーク`}
+                  />
                 </td>
                 {(['weekday', 'busy'] as const).map((w) =>
                   POSITIONS.map((p) => (

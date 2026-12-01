@@ -318,15 +318,25 @@ export function WeekTable({ weekStart, today, data, me, onPrevWeek, onNextWeek }
                   {dayKeys.map((k) => {
                     const c = dayCoverage(k, weekShifts.filter((x) => x.date === k), staffById, data.settings)
                     return (
-                      <td key={k} className={c.shortages.length ? 'short' : 'ok'} title="時間帯ごとに、スキルが基準以上の人が必要人数いるか">
-                        {c.shortages.length
-                          ? c.shortages.map((x, i) => (
-                              <div key={i}>
-                                {x.band}
-                                {posById.get(x.position)?.short}-{x.lack}
-                              </div>
-                            ))
-                          : '✓'}
+                      <td
+                        key={k}
+                        className={c.shortages.length ? 'short' : c.overs.length || c.warnings.length ? 'over' : 'ok'}
+                        title={['時間帯ごとに、スキルが基準以上の人が必要人数いるか', ...c.warnings].join('\n')}
+                      >
+                        {c.shortages.map((x, i) => (
+                          <div key={'s' + i}>
+                            {x.band}
+                            {posById.get(x.position)?.short}-{x.lack}
+                          </div>
+                        ))}
+                        {c.overs.map((x, i) => (
+                          <div key={'o' + i} className="over-text">
+                            {x.band}
+                            {posById.get(x.position)?.short}+{x.extra}
+                          </div>
+                        ))}
+                        {c.warnings.length > 0 && <div className="over-text">⚠ベテラン不在</div>}
+                        {!c.shortages.length && !c.overs.length && !c.warnings.length && '✓'}
                       </td>
                     )
                   })}

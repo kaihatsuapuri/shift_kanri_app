@@ -227,9 +227,15 @@ export function createApp(db) {
     const user = requireUser(req)
     const isManager = user.role === 'manager'
     const shifts = db
-      .prepare('SELECT id, staff_id AS staffId, date, start_time AS start, end_time AS end, duties, position FROM shifts')
+      .prepare('SELECT id, staff_id AS staffId, date, start_time AS start, end_time AS end, duties, position, reason FROM shifts')
       .all()
-      .map((r) => ({ ...r, duties: r.duties ? r.duties.split(',') : [], position: r.position || undefined }))
+      .map(({ reason, ...r }) => ({
+        ...r,
+        duties: r.duties ? r.duties.split(',') : [],
+        position: r.position || undefined,
+        // AIの配置理由は店長にだけ
+        ...(isManager && reason ? { reasons: reason.split('\n') } : {}),
+      }))
     const requests = db
       .prepare(
         `SELECT id, staff_id AS staffId, date, kind, start_time AS start, end_time AS end,
@@ -388,21 +394,30 @@ export function createApp(db) {
     const staff = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'staff'").get(String(body.staffId))
     if (!staff) throw bad('スタッフが見つかりません')
     const d = date(body.date)
-    const existing = db.prepare('SELECT staff_id, date, duties, position FROM shifts WHERE id = ?').get(p.id)
+    const existing = db
+      .prepare('SELECT staff_id, date, duties, position, start_time, end_time, reason FROM shifts WHERE id = ?')
+      .get(p.id)
     if (existing) checkShiftEdit(user, existing.staff_id, existing.date)
     checkShiftEdit(user, staff.id, d)
     // 担当は店長だけが決める。スタッフが時間を変えても担当はそのまま
     const dutyStr =
       user.role === 'manager' ? duties(body.duties).join(',') : existing && existing.date === d ? existing.duties : ''
+    const startT = time(body.start)
+    const endT = time(body.end)
+    // AIの配置理由は、日付・時間・ポジションが変わっていなければ残す
     // ポジションも店長だけが決める
     const posStr =
       user.role === 'manager' ? position(body.position) : existing && existing.date === d ? existing.position : ''
+    const keepReason =
+      existing && existing.date === d && existing.start_time === startT && existing.end_time === endT && existing.position === posStr
+        ? existing.reason
+        : ''
     db.prepare(
-      `INSERT INTO shifts (id, staff_id, date, start_time, end_time, duties, position) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO shifts (id, staff_id, date, start_time, end_time, duties, position, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET staff_id = excluded.staff_id, date = excluded.date,
          start_time = excluded.start_time, end_time = excluded.end_time, duties = excluded.duties,
-         position = excluded.position`,
-    ).run(p.id, staff.id, d, time(body.start), time(body.end), dutyStr, posStr)
+         position = excluded.position, reason = excluded.reason`,
+    ).run(p.id, staff.id, d, startT, endT, dutyStr, posStr, keepReason)
     return { ok: true }
   })
 
@@ -525,6 +540,8 @@ export function createApp(db) {
       open: time(body.open),
       close: time(body.close),
       minSkill: num(body.minSkill, 1, SKILL_MAX, '任せられるスキル'),
+      veteranSkill: num(body.veteranSkill ?? 8, 1, SKILL_MAX, 'ベテランのスキル'),
+      traineeMinSkill: num(body.traineeMinSkill ?? 3, 1, SKILL_MAX, '新人として入れるスキル'),
       includeNoRequest: Boolean(body.includeNoRequest),
       maxWeeklyHours: num(body.maxWeeklyHours, 1, 80, '週の上限時間'),
       minShiftHours: num(body.minShiftHours, 1, 12, '1回の最短時間'),
@@ -534,11 +551,14 @@ export function createApp(db) {
         label: str(b.label, '時間帯の名前', 10),
         start: time(b.start),
         end: time(b.end),
+        peak: Boolean(b.peak),
         weekday: Object.fromEntries(POSITIONS.map((p) => [p.id, num(b.weekday?.[p.id] ?? 0, 0, 20, '必要人数')])),
         busy: Object.fromEntries(POSITIONS.map((p) => [p.id, num(b.busy?.[p.id] ?? 0, 0, 20, '必要人数')])),
       })),
     }
     if (clean.minShiftHours > clean.maxShiftHours) throw bad('1回の最短時間が最長時間より長くなっています')
+    if (clean.traineeMinSkill > clean.minSkill) throw bad('新人として入れるスキルは、一人前のスキル以下にしてください')
+    if (clean.veteranSkill < clean.minSkill) throw bad('ベテランのスキルは、一人前のスキル以上にしてください')
     db.prepare(
       "INSERT INTO settings (key, value) VALUES ('schedule', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     ).run(JSON.stringify(clean))
@@ -592,7 +612,7 @@ export function createApp(db) {
       seed: Number.isInteger(body.seed) ? body.seed : 1,
     })
     const coverage = Object.fromEntries(
-      Object.entries(result.coverage).map(([d, c]) => [d, { busy: c.busy, bands: c.bands, shortages: c.shortages }]),
+      Object.entries(result.coverage).map(([d, c]) => [d, { busy: c.busy, bands: c.bands, shortages: c.shortages, overs: c.overs, warnings: c.warnings }]),
     )
     return { shifts: result.shifts, coverage, notes: result.notes }
   })
@@ -611,10 +631,11 @@ export function createApp(db) {
       if (!staffIds.has(s.staffId)) throw bad('スタッフが見つかりません')
       const d = date(s.date)
       if (!dayKeys.includes(d)) throw bad('その週以外の日付が含まれています')
-      return [randomUUID(), s.staffId, d, time(s.start), time(s.end), position(s.position)]
+      const reason = Array.isArray(s.reasons) ? s.reasons.map((x) => String(x).slice(0, 200)).slice(0, 12).join('\n') : ''
+      return [randomUUID(), s.staffId, d, time(s.start), time(s.end), position(s.position), reason]
     })
     const ins = db.prepare(
-      'INSERT INTO shifts (id, staff_id, date, start_time, end_time, duties, position) VALUES (?, ?, ?, ?, ?, \'\', ?)',
+      "INSERT INTO shifts (id, staff_id, date, start_time, end_time, duties, position, reason) VALUES (?, ?, ?, ?, ?, '', ?, ?)",
     )
     db.exec('BEGIN')
     try {

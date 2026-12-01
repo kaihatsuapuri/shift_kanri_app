@@ -1,20 +1,23 @@
-// シフトの自動提案と配置チェック（サーバーと画面の両方から使う。外部サービス不要）
+// シフトの自動提案・配置チェック・公平性分析（サーバーと画面の両方から使う。外部サービス不要）
 import { POSITIONS } from './positions.js'
 import { isBusyDay } from './holidays.js'
 
 const SLOT = 30 // 分単位の刻み
+const posLabel = (id) => POSITIONS.find((p) => p.id === id)?.label ?? id
+const posShort = (id) => POSITIONS.find((p) => p.id === id)?.short ?? id
 
 /** 初期設定（管理者画面から変更できる） */
 export const DEFAULT_SETTINGS = {
   open: '06:30',
   close: '21:30',
-  // 時間帯ごとの必要人数（weekday: 平日 / busy: 土日祝）
+  // 時間帯ごとの必要人数（weekday: 平日 / busy: 土日祝）。peak: 忙しい時間帯
   bands: [
     {
       id: 'morning',
       label: '朝',
       start: '06:30',
       end: '11:00',
+      peak: false,
       weekday: { kitchen: 1, drink: 1, hall: 1, back: 1 },
       busy: { kitchen: 1, drink: 1, hall: 2, back: 1 },
     },
@@ -23,6 +26,7 @@ export const DEFAULT_SETTINGS = {
       label: '昼',
       start: '11:00',
       end: '17:00',
+      peak: true,
       weekday: { kitchen: 2, drink: 1, hall: 2, back: 1 },
       busy: { kitchen: 2, drink: 2, hall: 3, back: 1 },
     },
@@ -31,11 +35,14 @@ export const DEFAULT_SETTINGS = {
       label: '夜',
       start: '17:00',
       end: '21:30',
+      peak: false,
       weekday: { kitchen: 1, drink: 1, hall: 1, back: 1 },
       busy: { kitchen: 2, drink: 1, hall: 2, back: 1 },
     },
   ],
-  minSkill: 5, // このスキル以上なら、そのポジションを任せられる
+  minSkill: 5, // このスキル以上なら、そのポジションを一人で任せられる（一人前）
+  veteranSkill: 8, // このスキル以上はベテラン
+  traineeMinSkill: 3, // 新人（minSkill 未満）でもこれ以上なら、ベテランと一緒の時間に入れる
   includeNoRequest: false, // 希望を出していないアルバイトも候補にする（社員は常に候補）
   maxWeeklyHours: 40,
   minShiftHours: 3,
@@ -47,6 +54,13 @@ export const toMin = (t) => {
   return h * 60 + m
 }
 export const fromMin = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+const fmtH = (m) => String(Math.round((m / 60) * 10) / 10)
+const fmtT = (t) => fmtH(toMin(t))
+const shiftMin = (s) => {
+  let m = toMin(s.end) - toMin(s.start)
+  if (m <= 0) m += 1440
+  return m
+}
 
 /** 設定の欠けている項目を初期値で補う */
 export function normalizeSettings(s) {
@@ -54,26 +68,33 @@ export function normalizeSettings(s) {
   const out = { ...d, ...(s ?? {}) }
   out.bands = (s?.bands?.length ? s.bands : d.bands).map((b) => ({
     ...b,
+    peak: Boolean(b.peak),
     weekday: Object.fromEntries(POSITIONS.map((p) => [p.id, Number(b.weekday?.[p.id] ?? 0)])),
     busy: Object.fromEntries(POSITIONS.map((p) => [p.id, Number(b.busy?.[p.id] ?? 0)])),
   }))
   return out
 }
 
-/** 1日の枠（30分刻み）ごとの必要人数 */
+/** 1日の枠（30分刻み）ごとの必要人数・ピークかどうか・時間帯 */
 function needGrid(settings, date) {
   const open = toMin(settings.open)
   const n = Math.max(0, Math.ceil((toMin(settings.close) - open) / SLOT))
   const busy = isBusyDay(date)
   const need = Object.fromEntries(POSITIONS.map((p) => [p.id, new Array(n).fill(0)]))
+  const peak = new Array(n).fill(false)
+  const band = new Array(n).fill(null)
   for (const b of settings.bands) {
     const counts = busy ? b.busy : b.weekday
     for (let i = 0; i < n; i++) {
       const t = open + i * SLOT
-      if (t >= toMin(b.start) && t < toMin(b.end)) for (const p of POSITIONS) need[p.id][i] = Math.max(need[p.id][i], counts[p.id] ?? 0)
+      if (t >= toMin(b.start) && t < toMin(b.end)) {
+        for (const p of POSITIONS) need[p.id][i] = Math.max(need[p.id][i], counts[p.id] ?? 0)
+        if (b.peak) peak[i] = true
+        band[i] = band[i] ?? b.label
+      }
     }
   }
-  return { need, n, open }
+  return { need, n, open, peak, band, busy }
 }
 
 const slotRange = (start, end, open, n) => {
@@ -87,24 +108,32 @@ const slotRange = (start, end, open, n) => {
 }
 
 const skillOf = (staff, pos) => staff?.skills?.[pos] ?? 0
+const isVeteran = (staff, settings) => POSITIONS.some((p) => skillOf(staff, p.id) >= settings.veteranSkill)
+const capableList = (staff, settings) => POSITIONS.filter((p) => skillOf(staff, p.id) >= settings.minSkill).map((p) => p.id)
+
+const emptyGrid = (n) => Object.fromEntries(POSITIONS.map((p) => [p.id, new Array(n).fill(0)]))
 
 /**
- * ポジションが決まっていないシフトに、足りないポジションを割り当てる（配置チェック用）
- * 返り値：shift.id → position
+ * シフトにポジションを割り当てて、時間ごとの配置人数を数える
+ * （ポジション未指定のシフトは、その人ができて一番足りないポジションに数える）
  */
-function resolveRoles(dayShifts, staffById, settings, grid) {
+function countGrid(dayShifts, staffById, settings, grid) {
   const { need, n, open } = grid
-  const have = Object.fromEntries(POSITIONS.map((p) => [p.id, new Array(n).fill(0)]))
+  const have = emptyGrid(n)
+  const vet = emptyGrid(n) // ポジションごとのベテラン数
+  const anyVet = new Array(n).fill(0)
   const roles = new Map()
-  const addCover = (pos, a, b) => {
-    for (let i = a; i < b; i++) have[pos][i]++
-  }
-  for (const s of dayShifts) {
-    if (s.position) {
-      roles.set(s.id, s.position)
-      addCover(s.position, ...slotRange(s.start, s.end, open, n))
+  const add = (s, pos) => {
+    const st = staffById.get(s.staffId)
+    const [a, b] = slotRange(s.start, s.end, open, n)
+    for (let i = a; i < b; i++) {
+      have[pos][i]++
+      if (skillOf(st, pos) >= settings.veteranSkill) vet[pos][i]++
+      if (isVeteran(st, settings)) anyVet[i]++
     }
+    roles.set(s.id, pos)
   }
+  for (const s of dayShifts) if (s.position) add(s, s.position)
   for (const s of dayShifts) {
     if (s.position) continue
     const st = staffById.get(s.staffId)
@@ -122,38 +151,51 @@ function resolveRoles(dayShifts, staffById, settings, grid) {
         best = p.id
       }
     }
-    if (best) {
-      roles.set(s.id, best)
-      addCover(best, a, b)
-    }
+    if (best) add(s, best)
   }
-  return { roles, have }
+  return { have, vet, anyVet, roles }
 }
 
 /**
- * 1日の配置チェック
- * bands: 時間帯ごとの 必要人数 / 最も手薄な時点の人数
- * shortages: 足りないもの
+ * 1日の配置チェック（時間帯ごとの 必要人数 / 配置人数）
+ * have: その時間帯で最も手薄な時点の人数, max: 最も多い時点の人数
+ * shortages: 足りない / overs: 時間帯を通して多すぎる / warnings: ピークにベテランがいない など
  */
 export function dayCoverage(date, dayShifts, staffById, rawSettings) {
   const settings = normalizeSettings(rawSettings)
   const grid = needGrid(settings, date)
-  const { roles, have } = resolveRoles(dayShifts, staffById, settings, grid)
-  const busy = isBusyDay(date)
+  const { have, anyVet, roles } = countGrid(dayShifts, staffById, settings, grid)
   const bands = settings.bands.map((b) => {
     const [a, z] = slotRange(b.start, b.end, grid.open, grid.n)
-    const row = { id: b.id, label: b.label, need: {}, have: {} }
+    const row = { id: b.id, label: b.label, peak: b.peak, need: {}, have: {}, max: {}, veteran: 0 }
     for (const p of POSITIONS) {
-      row.need[p.id] = (busy ? b.busy : b.weekday)[p.id] ?? 0
+      row.need[p.id] = (grid.busy ? b.busy : b.weekday)[p.id] ?? 0
       let min = Infinity
-      for (let i = a; i < z; i++) min = Math.min(min, have[p.id][i])
+      let max = 0
+      for (let i = a; i < z; i++) {
+        min = Math.min(min, have[p.id][i])
+        max = Math.max(max, have[p.id][i])
+      }
       row.have[p.id] = min === Infinity ? 0 : min
+      row.max[p.id] = max
     }
+    let v = Infinity
+    for (let i = a; i < z; i++) v = Math.min(v, anyVet[i])
+    row.veteran = v === Infinity ? 0 : v
     return row
   })
   const shortages = []
-  for (const b of bands) for (const p of POSITIONS) if (b.have[p.id] < b.need[p.id]) shortages.push({ band: b.label, position: p.id, lack: b.need[p.id] - b.have[p.id] })
-  return { busy, bands, shortages, roles }
+  const overs = []
+  const warnings = []
+  for (const b of bands) {
+    for (const p of POSITIONS) {
+      if (b.have[p.id] < b.need[p.id]) shortages.push({ band: b.label, position: p.id, lack: b.need[p.id] - b.have[p.id] })
+      else if (b.have[p.id] > b.need[p.id]) overs.push({ band: b.label, position: p.id, extra: b.have[p.id] - b.need[p.id] })
+    }
+    const total = POSITIONS.reduce((s, p) => s + b.max[p.id], 0)
+    if (total > 0 && b.veteran === 0) warnings.push(`${b.label}${b.peak ? '（ピーク）' : ''}にベテランがいない時間があります`)
+  }
+  return { busy: grid.busy, bands, shortages, overs, warnings, roles }
 }
 
 // 再現できる乱数（「別の案」を出すため）
@@ -169,77 +211,117 @@ function rng(seed) {
 }
 
 /**
- * 1週間のシフトを提案する
- * @param {object} o
- * @param {string[]} o.dayKeys 7日分の日付
- * @param {Array} o.staff スキル付きのスタッフ一覧
- * @param {Array} o.requests シフト希望
- * @param {Array} o.existing その週にすでに入っているシフト
- * @param {Array} [o.marks] 斜線（休み）のマス
- * @param {'fill'|'replace'} o.mode fill: 今のシフトを残して足りない所を埋める / replace: 作り直す
+ * 1週間のシフトを提案する。提案したシフトごとに「配置した理由」を付ける
+ *
+ * 考え方：
+ * - 足りないポジションのうち、任せられる人が少ないもの（埋めにくいもの）から埋める
+ * - 足りないポジションは評価の高い人を優先。ピークの時間帯は評価をより重く見る
+ * - 複数業務ができる人は、専門の人で足りるときは温存して、人手が一番足りない所に回す
+ * - 新人は、同じポジションのベテランがいる時間帯にだけ入れる。ベテランがいない時間帯はベテランを優先
+ * - 週の時間・土日祝・ピークが特定の人に偏らないようにする
+ * - 土日祝は必要人数が多く、人手が足りないときも先に埋める
+ * - 本人の希望（出勤できる時間）の範囲内だけで組む。斜線（休み）の日は入れない
  */
 export function proposeWeek({ dayKeys, staff, requests, existing, marks = [], settings: raw, mode = 'fill', seed = 1 }) {
   const settings = normalizeSettings(raw)
   const rand = rng(seed)
   const staffById = new Map(staff.map((s) => [s.id, s]))
   const kept = mode === 'fill' ? existing.filter((s) => dayKeys.includes(s.date)) : []
+
+  // 公平性のための集計（今週）
   const weekMin = new Map()
-  const addWeek = (id, m) => weekMin.set(id, (weekMin.get(id) ?? 0) + m)
+  const busyCount = new Map()
+  const peakMin = new Map()
+  const inc = (m, id, v) => m.set(id, (m.get(id) ?? 0) + v)
+  const gridCache = new Map(dayKeys.map((d) => [d, needGrid(settings, d)]))
+  const peakMinutesOf = (date, a, len) => {
+    const g = gridCache.get(date)
+    let c = 0
+    for (let i = a; i < a + len; i++) if (g.peak[i]) c += SLOT
+    return c
+  }
   for (const s of kept) {
-    let m = toMin(s.end) - toMin(s.start)
-    if (m <= 0) m += 1440
-    addWeek(s.staffId, m)
+    inc(weekMin, s.staffId, shiftMin(s))
+    const g = gridCache.get(s.date)
+    if (g.busy) inc(busyCount, s.staffId, 1)
+    const [a, b] = slotRange(s.start, s.end, g.open, g.n)
+    inc(peakMin, s.staffId, peakMinutesOf(s.date, a, b - a))
   }
   const maxWeek = settings.maxWeeklyHours * 60
   const minLen = Math.round((settings.minShiftHours * 60) / SLOT)
   const maxLen = Math.round((settings.maxShiftHours * 60) / SLOT)
+  const avgOf = (m) => {
+    const vals = staff.map((s) => m.get(s.id) ?? 0)
+    return vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length)
+  }
 
   const proposed = []
   const notes = []
 
-  // 人が多く必要な日（土日祝など）から先に埋める。月曜から順に埋めると週の時間を使い切って週末が足りなくなるため
+  // 人が多く必要な日（土日祝など）から
   const totalNeed = (d) => {
-    const g = needGrid(settings, d)
+    const g = gridCache.get(d)
     return POSITIONS.reduce((sum, p) => sum + g.need[p.id].reduce((a, b) => a + b, 0), 0)
   }
   const order = [...dayKeys].sort((a, b) => totalNeed(b) - totalNeed(a) || a.localeCompare(b))
 
-  // 日ごとの状態を作る
+  // 日ごとの状態
   const days = []
   for (const date of order) {
-    const grid = needGrid(settings, date)
+    const grid = gridCache.get(date)
     const { n, open } = grid
     if (!n) continue
     const keptToday = kept.filter((s) => s.date === date)
-    const { have } = resolveRoles(keptToday, staffById, settings, grid)
+    const { have, vet, anyVet } = countGrid(keptToday, staffById, settings, grid)
     const used = new Set(keptToday.map((s) => s.staffId))
+    const vetNames = Object.fromEntries(POSITIONS.map((p) => [p.id, new Array(n).fill(null)]))
+    for (const s of keptToday) {
+      const st = staffById.get(s.staffId)
+      const pos = s.position
+      if (!pos || skillOf(st, pos) < settings.veteranSkill) continue
+      const [a, b] = slotRange(s.start, s.end, open, n)
+      for (let i = a; i < b; i++) vetNames[pos][i] = vetNames[pos][i] ?? st
+    }
 
-    // 候補者ごとの出勤できる時間帯（スロット）
+    // 候補者ごとの出勤できる時間帯（スロット）と、その理由
     const avail = new Map()
     for (const st of staff) {
       if (used.has(st.id)) continue
-      // 斜線（休み）の日は入れない
-      if (marks.some((m) => m.staffId === st.id && m.date === date)) continue
+      if (marks.some((m) => m.staffId === st.id && m.date === date)) continue // 斜線（休み）
       const r = requests.find((x) => x.staffId === st.id && x.date === date)
       let ranges = []
+      let why = ''
       if (r?.kind === 'unavailable') continue
       if (r?.kind === 'available') {
         if (r.start && r.end) ranges.push(slotRange(r.start, r.end, open, n))
         if (r.start2 && r.end2) ranges.push(slotRange(r.start2, r.end2, open, n))
-      } else if (st.kind === 'employee' || settings.includeNoRequest) {
+        why = `本人の希望（${[
+          [r.start, r.end],
+          [r.start2, r.end2],
+        ]
+          .filter((x) => x[0] && x[1])
+          .map(([a, b]) => `${fmtT(a)}-${fmtT(b)}`)
+          .join(' / ')}）の範囲内`
+      } else if (st.kind === 'employee') {
         ranges = [[0, n]]
+        why = '社員（希望の提出なし・終日候補）'
+      } else if (settings.includeNoRequest) {
+        ranges = [[0, n]]
+        why = '希望は未提出（「希望なしも候補にする」設定）'
       }
       ranges = ranges.filter(([a, b]) => b > a)
-      if (ranges.length) avail.set(st.id, { ranges, requested: r?.kind === 'available' })
+      if (ranges.length) avail.set(st.id, { ranges, requested: r?.kind === 'available', why })
     }
-    days.push({ date, grid, have, used, avail, blocked: new Set(), done: false })
+    days.push({ date, grid, have, vet, anyVet, vetNames, used, avail, blocked: new Set(), done: false })
   }
 
   /** その日の一番埋めにくいポジションに1人入れる。入れられなければ false */
   const step = (day) => {
-    const { date, grid, have, used, avail, blocked } = day
-    const { n, open, need } = grid
+    const { date, grid, have, vet, anyVet, vetNames, used, avail, blocked } = day
+    const { n, open, need, peak, band } = grid
     const deficit = (pos, i) => need[pos][i] - have[pos][i]
+    const shortPositionsToday = POSITIONS.filter((p) => need[p.id].some((v, i) => v - have[p.id][i] > 0)).map((p) => p.id)
+
     for (;;) {
       // まだ足りないポジションのうち、任せられる人が一番少ないもの（埋めにくいもの）から
       let target = null
@@ -248,27 +330,42 @@ export function proposeWeek({ dayKeys, staff, requests, existing, marks = [], se
         const slots = []
         for (let i = 0; i < n; i++) if (deficit(p.id, i) > 0) slots.push(i)
         if (!slots.length) continue
-        const cands = [...avail.entries()].filter(
-          ([id, av]) =>
-            !used.has(id) &&
-            skillOf(staffById.get(id), p.id) >= settings.minSkill &&
-            av.ranges.some(
-              ([a, b]) =>
-                (weekMin.get(id) ?? 0) + Math.min(minLen, b - a) * SLOT <= maxWeek && slots.some((i) => i >= a && i < b),
-            ),
-        )
+        const cands = [...avail.entries()].filter(([id, av]) => {
+          if (used.has(id)) return false
+          const sk = skillOf(staffById.get(id), p.id)
+          if (sk < settings.traineeMinSkill) return false
+          return av.ranges.some(
+            ([a, b]) =>
+              (weekMin.get(id) ?? 0) + Math.min(minLen, b - a) * SLOT <= maxWeek && slots.some((i) => i >= a && i < b),
+          )
+        })
         if (!cands.length) {
           blocked.add(p.id)
           continue
         }
-        if (!target || cands.length < target.cands.length) target = { pos: p.id, cands }
+        const qualified = cands.filter(([id]) => skillOf(staffById.get(id), p.id) >= settings.minSkill).length
+        // 一人前の候補が少ないポジションから
+        if (!target || qualified < target.qualified || (qualified === target.qualified && cands.length < target.cands.length))
+          target = { pos: p.id, cands, qualified }
       }
       if (!target) return false
 
+      const pos = target.pos
+      const avgWeek = avgOf(weekMin)
+      const avgBusy = avgOf(busyCount)
+      const avgPeak = avgOf(peakMin)
+
       // 候補者ごとに、足りない時間を一番多く埋められる勤務時間を探して点数をつける
       let best = null
+      const candBest = new Map() // 次点の表示用
       for (const [id, av] of target.cands) {
-        const sk = skillOf(staffById.get(id), target.pos)
+        const st = staffById.get(id)
+        const sk = skillOf(st, pos)
+        const trainee = sk < settings.minSkill
+        const veteran = sk >= settings.veteranSkill
+        const versatile = capableList(st, settings)
+        // 他にも足りないポジションができる人は、専門の人がいるなら温存する
+        const otherShort = versatile.filter((x) => x !== pos && shortPositionsToday.includes(x)).length
         const usedMin = weekMin.get(id) ?? 0
         for (const [ra, rb] of av.ranges) {
           const rlen = rb - ra
@@ -277,41 +374,132 @@ export function proposeWeek({ dayKeys, staff, requests, existing, marks = [], se
           for (let len = lo; len <= hi; len++) {
             if (usedMin + len * SLOT > maxWeek) break
             for (let a = ra; a + len <= rb; a++) {
+              // 新人は、同じポジションのベテランがいる時間だけ
+              if (trainee) {
+                let ok = true
+                for (let i = a; i < a + len; i++) if (!vet[pos][i]) ok = false
+                if (!ok) continue
+              }
               let cover = 0
-              for (let i = a; i < a + len; i++) if (deficit(target.pos, i) > 0) cover++
+              let peakCover = 0
+              let noVet = 0
+              for (let i = a; i < a + len; i++) {
+                if (deficit(pos, i) > 0) {
+                  cover++
+                  if (peak[i]) peakCover++
+                }
+                if (!anyVet[i]) noVet++
+              }
               if (!cover) continue
+              const skillW = trainee ? 0.5 : 1 + (sk / 10) * (peakCover ? 1.8 : 1) // ピークは評価を重く
               const score =
-                cover * (1 + sk / 10) + // 足りない時間をどれだけ埋めるか × スキル
-                len * 0.05 + // ある程度まとまった時間にする
+                cover * skillW +
+                len * 0.05 - // ある程度まとまった時間にする
+                (len - cover) * 0.12 + // 人が足りている時間まで入れて過剰にならないように
+                (veteran && noVet ? Math.min(noVet, 6) * 0.35 : 0) + // ベテランがいない時間を補う
+                (trainee ? 0.8 : 0) + // 新人にも経験の機会を
                 (av.requested ? 1.5 : 0) - // 希望を出した人を優先
-                (usedMin / maxWeek) * 3 + // 週の時間が多い人は控えめに
-                rand() * 0.4 // 同点の時のばらつき（別の案用）
-              if (!best || score > best.score) best = { id, a, len, score }
+                otherShort * 0.6 - // 複数業務できる人は不足の多い所のために温存
+                (usedMin / maxWeek) * 3 - // 週の時間が多い人は控えめに
+                (grid.busy ? Math.max(0, (busyCount.get(id) ?? 0) - avgBusy) * 1.2 : 0) - // 土日祝が多い人は控えめに
+                (peakCover ? Math.max(0, ((peakMin.get(id) ?? 0) - avgPeak) / 60) * 0.25 : 0) + // ピークが多い人は控えめに
+                rand() * 0.3 // 同点の時のばらつき（別の案用）
+              const cand = { id, a, len, score, cover, peakCover, noVet, sk, trainee, veteran, versatile, otherShort }
+              if (!candBest.has(id) || score > candBest.get(id).score) candBest.set(id, cand)
+              if (!best || score > best.score) best = cand
             }
           }
         }
       }
       if (!best) {
-        blocked.add(target.pos)
+        blocked.add(pos)
         continue
       }
+
+      // ---- 配置した理由 ----
+      const st = staffById.get(best.id)
+      const coveredBands = [...new Set(Array.from({ length: best.len }, (_, k) => best.a + k).filter((i) => deficit(pos, i) > 0).map((i) => band[i]).filter(Boolean))]
+      const maxLack = Math.max(...Array.from({ length: best.len }, (_, k) => deficit(pos, best.a + k)))
+      const ranking = [...target.cands].map(([id]) => skillOf(staffById.get(id), pos)).sort((x, y) => y - x)
+      const rank = ranking.indexOf(best.sk) + 1
+      const reasons = []
+      reasons.push(
+        `${grid.busy ? '土日祝の' : ''}${coveredBands.join('・')}に${posLabel(pos)}が${maxLack}人足りなかった`,
+      )
+      if (best.trainee) {
+        const v = vetNames[pos][best.a]
+        reasons.push(
+          `新人（${posLabel(pos)}評価${best.sk}）。${v ? `${v.name}（${posShort(pos)}${skillOf(v, pos)}）` : 'ベテラン'}と同じ時間なので経験を積める`,
+        )
+      } else {
+        reasons.push(`${posLabel(pos)}評価${best.sk}（候補${ranking.length}人中${rank}位）`)
+      }
+      // 評価がもっと高い人がいたのに選ばなかった理由
+      const top = [...candBest.values()].filter((c) => c.id !== best.id && c.sk > best.sk).sort((x, y) => y.sk - x.sk)[0]
+      if (top && !best.trainee) {
+        const ts = staffById.get(top.id)
+        const why = []
+        const topWk = weekMin.get(top.id) ?? 0
+        const bestWk = weekMin.get(best.id) ?? 0
+        if (topWk - bestWk >= 120) why.push(`${ts.name}さんは今週すでに${fmtH(topWk)}時間入っている`)
+        if (grid.busy && (busyCount.get(top.id) ?? 0) > (busyCount.get(best.id) ?? 0))
+          why.push(`${ts.name}さんは土日祝がすでに${busyCount.get(top.id)}回`)
+        if (top.otherShort > best.otherShort) why.push(`${ts.name}さんは人手の足りない他のポジションにも必要`)
+        if (top.cover < best.cover) why.push(`${ts.name}さんの出勤できる時間では足りない時間を埋めきれない`)
+        if (avail.get(best.id).requested && !avail.get(top.id).requested) why.push(`${st.name}さんは希望を出している`)
+        if ((peakMin.get(top.id) ?? 0) - (peakMin.get(best.id) ?? 0) >= 120 && best.peakCover)
+          why.push(`${ts.name}さんはピークにすでに多く入っている`)
+        reasons.push(
+          `評価が上の${ts.name}さん（${posShort(pos)}${top.sk}）ではなく選んだ理由：${why.length ? why.join('、') : '勤務時間や土日祝の回数のバランス'}`,
+        )
+      }
+      if (best.peakCover && !best.trainee) reasons.push('ピークの時間帯なので、評価の高い人を優先')
+      if (best.veteran && best.noVet) reasons.push(`ベテラン（評価${settings.veteranSkill}以上）がいない時間を補強`)
+      if (best.versatile.length >= 2)
+        reasons.push(
+          `${best.versatile.map(posShort).join('・')}ができる人。${best.otherShort ? '' : '他のポジションは足りているので'}${posLabel(pos)}に配置`,
+        )
+      reasons.push(avail.get(best.id).why)
+      const wk = weekMin.get(best.id) ?? 0
+      reasons.push(`今週の勤務は配置前${fmtH(wk)}時間（全体の平均${fmtH(avgWeek)}時間）`)
+      if (grid.busy) reasons.push(`土日祝の勤務は今週${(busyCount.get(best.id) ?? 0) + 1}回目（平均${Math.round(avgBusy * 10) / 10}回）`)
+      const runner = [...candBest.values()].filter((c) => c.id !== best.id).sort((x, y) => y.score - x.score)[0]
+      if (runner) {
+        const rs = staffById.get(runner.id)
+        reasons.push(`次点：${rs.name}（${posShort(pos)}${runner.sk}）`)
+      }
+
       const start = open + best.a * SLOT
       const end = start + best.len * SLOT
-      proposed.push({ staffId: best.id, date, start: fromMin(start), end: fromMin(end), position: target.pos })
-      for (let i = best.a; i < best.a + best.len; i++) have[target.pos][i]++
+      proposed.push({
+        staffId: best.id,
+        date,
+        start: fromMin(start),
+        end: fromMin(end),
+        position: pos,
+        reasons,
+      })
+      for (let i = best.a; i < best.a + best.len; i++) {
+        have[pos][i]++
+        if (best.sk >= settings.veteranSkill) {
+          vet[pos][i]++
+          vetNames[pos][i] = vetNames[pos][i] ?? st
+        }
+        if (isVeteran(st, settings)) anyVet[i]++
+      }
       used.add(best.id)
-      addWeek(best.id, best.len * SLOT)
+      inc(weekMin, best.id, best.len * SLOT)
+      if (grid.busy) inc(busyCount, best.id, 1)
+      inc(peakMin, best.id, peakMinutesOf(date, best.a, best.len))
       return true
     }
   }
 
-  // 1日ずつ全部埋めるのではなく、全日を順番に1人ずつ埋める（週の後半が人不足にならないように）
-  // 各回は人が多く必要な日（土日祝）から。土日祝は1回に2人ずつ
+  // 全日を順番に1人ずつ埋める（週の後半が人不足にならないように）。土日祝は1回に2人ずつ
   for (let round = 0; round < 100; round++) {
     let progress = false
     for (const day of days) {
-      // 土日祝は1回に2人ずつ（人手が足りないときに平日より優先される）
-      const turns = isBusyDay(day.date) ? 2 : 1
+      const turns = day.grid.busy ? 2 : 1
       for (let t = 0; t < turns && !day.done; t++) {
         if (step(day)) progress = true
         else day.done = true
@@ -325,7 +513,65 @@ export function proposeWeek({ dayKeys, staff, requests, existing, marks = [], se
   const coverage = Object.fromEntries(
     dayKeys.map((d) => [d, dayCoverage(d, all.filter((s) => s.date === d), staffById, settings)]),
   )
-  const noSkill = staff.filter((s) => !POSITIONS.some((p) => skillOf(s, p.id) >= settings.minSkill))
-  if (noSkill.length) notes.push(`スキルが${settings.minSkill}以上のポジションがない人は候補にしていません：${noSkill.map((s) => s.name).join('、')}`)
+  const noSkill = staff.filter((s) => !POSITIONS.some((p) => skillOf(s, p.id) >= settings.traineeMinSkill))
+  if (noSkill.length)
+    notes.push(`どのポジションも評価${settings.traineeMinSkill}未満の人は候補にしていません：${noSkill.map((s) => s.name).join('、')}`)
   return { shifts: proposed, coverage, notes, settings }
+}
+
+/**
+ * 公平性分析：スタッフごとの勤務の偏りを調べる
+ * @returns {{ rows: Array, avg: object }}
+ */
+export function analyzeFairness({ dayKeys, staff, shifts, requests, settings: raw }) {
+  const settings = normalizeSettings(raw)
+  const inRange = shifts.filter((s) => dayKeys.includes(s.date))
+  const rows = staff.map((st) => {
+    const mine = inRange.filter((s) => s.staffId === st.id)
+    let minutes = 0
+    let busy = 0
+    let peak = 0
+    const dates = new Set()
+    for (const s of mine) {
+      minutes += shiftMin(s)
+      dates.add(s.date)
+      const g = needGrid(settings, s.date)
+      const [a, b] = slotRange(s.start, s.end, g.open, g.n)
+      for (let i = a; i < b; i++) if (g.peak[i]) peak += SLOT
+    }
+    for (const d of dates) if (isBusyDay(d)) busy++
+    const req = requests.filter((r) => r.staffId === st.id && dayKeys.includes(r.date))
+    const wanted = req.filter((r) => r.kind === 'available')
+    const granted = wanted.filter((r) => dates.has(r.date)).length
+    const ng = req.filter((r) => r.kind === 'unavailable' && dates.has(r.date)).length
+    const duties = mine.reduce((n, s) => n + (s.duties?.length ?? 0), 0)
+    return {
+      staffId: st.id,
+      name: st.name,
+      kind: st.kind,
+      hours: minutes / 60,
+      days: dates.size,
+      busyDays: busy,
+      peakHours: peak / 60,
+      duties,
+      wanted: wanted.length,
+      granted,
+      againstRequest: ng,
+    }
+  })
+  const working = rows.filter((r) => r.days > 0)
+  const mean = (k) => working.reduce((a, r) => a + r[k], 0) / Math.max(1, working.length)
+  const avg = { hours: mean('hours'), busyDays: mean('busyDays'), peakHours: mean('peakHours'), duties: mean('duties') }
+  const weeks = dayKeys.length / 7
+  for (const r of rows) {
+    const flags = []
+    if (r.days > 0 && r.busyDays >= Math.max(2 * weeks, avg.busyDays * 1.5)) flags.push('土日祝が多い')
+    if (r.days > 0 && r.peakHours >= Math.max(4 * weeks, avg.peakHours * 1.5)) flags.push('ピークが多い')
+    if (r.days > 0 && r.duties >= Math.max(3 * weeks, avg.duties * 1.8)) flags.push('担当が多い')
+    if (r.hours > settings.maxWeeklyHours * weeks) flags.push('上限時間超え')
+    if (r.againstRequest) flags.push('「出勤できない」日に入っている')
+    if (r.wanted >= 2 && r.granted / r.wanted < 0.4) flags.push('希望があまり通っていない')
+    r.flags = flags
+  }
+  return { rows, avg }
 }

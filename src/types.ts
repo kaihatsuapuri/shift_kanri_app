@@ -19,6 +19,8 @@ export type Shift = {
   duties: string[]
   /** このシフトで入るポジション（kitchen / drink / hall / back）。未指定なら空 */
   position?: string
+  /** AIが提案したときの配置理由（店長にだけ届く） */
+  reasons?: string[]
 }
 
 /** シフト表の備考欄（スタッフ×週） */

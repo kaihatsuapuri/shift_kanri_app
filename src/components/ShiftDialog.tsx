@@ -155,6 +155,21 @@ export function ShiftDialog({ staff, date, shifts, request, onSave, onClose, can
           </div>
         ))}
 
+        {canEditDuties && shifts.some((x) => x.reasons?.length) && (
+          <details className="ai-reason">
+            <summary>✨ AIがこの時間に配置した理由</summary>
+            {shifts
+              .filter((x) => x.reasons?.length)
+              .map((x) => (
+                <ol key={x.id}>
+                  {x.reasons!.map((r, i) => (
+                    <li key={i}>{r}</li>
+                  ))}
+                </ol>
+              ))}
+          </details>
+        )}
+
         {rows.length < MAX_PER_DAY && (
           <button
             type="button"
