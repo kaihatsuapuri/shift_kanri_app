@@ -1,7 +1,10 @@
 export type Staff = {
   id: string
+  loginId: string
   name: string
   color: string
+  /** part: アルバイト / employee: 社員（シフト表の下段） */
+  kind: 'part' | 'employee'
 }
 
 export type Shift = {
@@ -10,4 +13,33 @@ export type Shift = {
   date: string // YYYY-MM-DD
   start: string // HH:mm
   end: string // HH:mm
+  /** 担当（色丸）の id */
+  duties: string[]
+}
+
+/** シフト表の備考欄（スタッフ×週） */
+export type WeekNote = {
+  staffId: string
+  weekStart: string // その週の月曜 YYYY-MM-DD
+  note: string
+}
+
+/** スタッフが提出するシフト希望 */
+export type ShiftRequest = {
+  id: string
+  staffId: string
+  date: string // YYYY-MM-DD
+  kind: 'available' | 'unavailable'
+  start?: string // kind === 'available' のときの希望時間
+  end?: string
+  note?: string
+}
+
+/** ログイン中のユーザー */
+export type Me = {
+  id: string
+  loginId: string
+  name: string
+  role: 'manager' | 'staff'
+  color: string
 }

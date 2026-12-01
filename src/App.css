@@ -1,38 +1,73 @@
 .app {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 16px;
+  padding: 12px 16px 32px;
 }
 
-header h1 {
-  font-size: 1.4rem;
-  margin: 8px 0 16px;
+.center {
+  text-align: center;
+  margin-top: 30vh;
 }
 
-main {
+/* ---------- header ---------- */
+.topbar {
   display: flex;
+  align-items: center;
   gap: 16px;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
 }
 
-@media (max-width: 800px) {
-  main {
-    flex-direction: column;
-    align-items: stretch;
-  }
+.topbar h1 {
+  font-size: 1.2rem;
+  margin: 0;
 }
 
+.tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.tab {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid transparent;
+}
+
+.tab.active {
+  background: var(--surface);
+  border-color: var(--border);
+  font-weight: 600;
+}
+
+.user {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  background: var(--danger);
+  color: #fff;
+  padding: 10px 16px;
+  border-radius: 8px;
+  z-index: 20;
+  max-width: calc(100% - 32px);
+  cursor: pointer;
+}
+
+/* ---------- generic ---------- */
 .panel {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 16px;
-  min-width: 240px;
-}
-
-.panel.grow {
-  flex: 1;
-  min-width: 0;
 }
 
 .panel h2 {
@@ -47,26 +82,42 @@ main {
   flex-wrap: wrap;
 }
 
+.row.nowrap {
+  flex-wrap: nowrap;
+}
+
 .row.end {
   justify-content: flex-end;
   margin-top: 16px;
 }
 
-.week-nav {
+.row.nav {
   margin-bottom: 12px;
 }
 
-.week-nav h2 {
+.row.nav h2 {
   margin: 0 8px;
 }
 
-input {
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.grow {
+  flex: 1;
+}
+
+input,
+select {
   font: inherit;
   padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg);
   color: var(--text);
+  min-width: 0;
 }
 
 label {
@@ -77,6 +128,10 @@ label {
   color: var(--muted);
 }
 
+label.block {
+  margin-top: 12px;
+}
+
 button {
   font: inherit;
   padding: 6px 12px;
@@ -85,6 +140,11 @@ button {
   background: var(--primary);
   color: #fff;
   cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 
 button.secondary {
@@ -102,30 +162,24 @@ button.link {
   background: none;
   border: none;
   color: var(--primary);
-  padding: 4px;
+  padding: 4px 6px;
 }
 
 button.link.danger {
   color: var(--danger);
-  margin-left: auto;
 }
 
 .muted {
   color: var(--muted);
 }
 
-.staff-list {
-  list-style: none;
-  padding: 0;
-  margin: 12px 0 0;
+.small {
+  font-size: 0.8rem;
 }
 
-.staff-list li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--border);
+.error {
+  color: var(--danger);
+  font-size: 0.9rem;
 }
 
 .dot {
@@ -134,34 +188,6 @@ button.link.danger {
   height: 10px;
   border-radius: 50%;
   margin-right: 6px;
-}
-
-.table-wrap {
-  overflow-x: auto;
-}
-
-table.week {
-  border-collapse: collapse;
-  width: 100%;
-  min-width: 720px;
-}
-
-table.week th,
-table.week td {
-  border: 1px solid var(--border);
-  padding: 4px;
-  text-align: center;
-  font-size: 0.85rem;
-}
-
-table.week thead th {
-  font-weight: 600;
-}
-
-table.week tbody th {
-  text-align: left;
-  white-space: nowrap;
-  padding: 4px 8px;
 }
 
 .wd-0 {
@@ -176,27 +202,280 @@ table.week tbody th {
   background: var(--today);
 }
 
-.cell {
+.table-wrap {
+  overflow-x: auto;
+}
+
+/* ---------- auth ---------- */
+.auth {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.auth-card {
   width: 100%;
-  min-height: 36px;
-  background: transparent;
-  border: 1px dashed var(--border);
-  color: var(--muted);
-  font-size: 0.8rem;
-  padding: 4px;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
 }
 
-.cell.filled {
-  border: none;
-  color: #fff;
-  font-weight: 600;
+.auth-card h1 {
+  font-size: 1.3rem;
+  margin: 0 0 8px;
 }
 
-.total {
-  font-weight: 600;
+.auth-card button[type='submit'] {
+  margin-top: 16px;
+}
+
+/* ---------- staff page ---------- */
+.staff-page {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.staff-page > .panel:first-child {
+  width: 300px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 800px) {
+  .staff-page {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .staff-page > .panel:first-child {
+    width: auto;
+  }
+}
+
+.staff-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.staff-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.order-btns {
+  display: inline-flex;
+}
+
+.order-btns .link {
+  padding: 2px 4px;
+  font-size: 0.75rem;
+}
+
+/* ---------- シフト表（紙の見た目） ---------- */
+.sheet {
+  background: var(--paper);
+  color: var(--ink);
+  padding: 16px 12px 20px;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;
+}
+
+.sheet-title {
+  text-align: center;
+  font-size: 1.05rem;
+  letter-spacing: 0.3em;
+  margin-bottom: 6px;
+}
+
+.sheet-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  padding: 0 4px 4px 8%;
+}
+
+.sheet-legend {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.legend-ring {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  border: 2px solid;
+  border-radius: 50%;
+  vertical-align: -0.1em;
+}
+
+.sheet-table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 680px;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-table col.col-name {
+  width: 13%;
+}
+
+.sheet-table col.col-remarks {
+  width: 12%;
+}
+
+.sheet-table th,
+.sheet-table td {
+  border: 1px solid var(--ink-line);
+  text-align: center;
+  font-weight: normal;
+  font-size: 0.85rem;
+  padding: 0;
+}
+
+.sheet-table thead th {
+  padding: 4px 2px;
+  line-height: 1.25;
+}
+
+.sheet-table thead .wd-0,
+.sheet-table thead .wd-6 {
+  color: inherit;
+}
+
+.sheet-table th.name {
+  padding: 4px 6px;
+  letter-spacing: 0.1em;
+}
+
+.sheet-table td.slot {
+  height: 1px; /* セルの高さいっぱいにボタンを広げるため */
+}
+
+.slot-btn {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 30px;
+  cursor: pointer;
+}
+
+.slot-btn:disabled {
+  cursor: default;
+}
+
+.slot-btn:not(:disabled):hover {
+  background: var(--hover);
+}
+
+.slot-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+/* 1日2回勤務は点線で区切る（紙の 秀崎①② と同じ） */
+.slot-line {
+  padding: 4px 2px;
+}
+
+.slot-line + .slot-line {
+  border-top: 1px dashed var(--ink-line);
+}
+
+.shift-text {
+  display: inline-block;
   white-space: nowrap;
+  border-radius: 999px;
+  padding: 0 4px;
+  letter-spacing: -0.02em;
 }
 
+.req-hint {
+  font-size: 0.7rem;
+  padding: 2px;
+  font-family: system-ui, sans-serif;
+}
+
+.req-hint.ok {
+  color: #1a7f45;
+}
+
+.req-hint.ng {
+  color: var(--danger);
+}
+
+.sheet-table tr.mine th,
+.sheet-table tr.mine td {
+  background: var(--mine);
+}
+
+.sheet-table td.remarks {
+  padding: 2px 4px;
+  font-size: 0.8rem;
+}
+
+.sheet-table td.remarks.editable {
+  cursor: pointer;
+}
+
+.sheet-table td.remarks.editable:hover {
+  background: var(--hover);
+}
+
+.remarks-total {
+  font-size: 0.85rem;
+}
+
+.remarks-note {
+  font-size: 0.75rem;
+  text-align: left;
+  white-space: pre-wrap;
+}
+
+.remarks-total + .remarks-note {
+  border-top: 1px dashed var(--ink-line);
+  margin-top: 2px;
+  padding-top: 2px;
+}
+
+.sheet-table tr.section-gap td {
+  height: 14px;
+  border-left-color: transparent;
+  border-right-color: transparent;
+}
+
+.sheet-table tbody + tfoot tr.sum th,
+.sheet-table tbody + tfoot tr.sum td {
+  border-top: 2px solid var(--ink);
+}
+
+.sheet-table tfoot th,
+.sheet-table tfoot td {
+  padding: 6px 2px;
+  letter-spacing: 0.05em;
+}
+
+.sheet-table tfoot tr.grand th,
+.sheet-table tfoot tr.grand td {
+  font-size: 0.75rem;
+}
+
+/* ---------- dialog ---------- */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -204,6 +483,7 @@ table.week tbody th {
   display: grid;
   place-items: center;
   padding: 16px;
+  z-index: 10;
 }
 
 .dialog {
@@ -211,10 +491,246 @@ table.week tbody th {
   border-radius: 10px;
   padding: 20px;
   width: 100%;
-  max-width: 360px;
+  max-width: 400px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
 }
 
 .dialog h3 {
-  margin: 0 0 16px;
+  margin: 0 0 8px;
   font-size: 1rem;
+}
+
+.shift-row + .shift-row {
+  border-top: 1px dashed var(--border);
+  margin-top: 12px;
+}
+
+.shift-row input {
+  flex: 1;
+  font-size: 1.05rem;
+}
+
+.duties {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.duty-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  font-size: 0.85rem;
+  padding: 4px 10px;
+}
+
+.duty-toggle.on {
+  border-color: var(--duty);
+  box-shadow: inset 0 0 0 1px var(--duty);
+  font-weight: 600;
+}
+
+.duty-ring {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--duty);
+}
+
+.duty-toggle.on .duty-ring {
+  background: var(--duty);
+}
+
+.req-info {
+  font-size: 0.85rem;
+  padding: 6px 10px;
+  border-radius: 6px;
+  margin: 0 0 4px;
+}
+
+.req-info.ok {
+  background: rgba(43, 182, 115, 0.12);
+}
+
+.req-info.ng {
+  background: rgba(229, 72, 77, 0.12);
+}
+
+.seg {
+  margin-bottom: 4px;
+}
+
+/* ---------- 月表示・希望カレンダー ---------- */
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+}
+
+.month-head {
+  text-align: center;
+  font-size: 0.8rem;
+  padding: 4px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.month-cell {
+  all: unset;
+  box-sizing: border-box;
+  min-height: 84px;
+  padding: 4px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.month-cell:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.month-cell:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.month-cell.outside {
+  opacity: 0.4;
+}
+
+.month-cell.today {
+  background: var(--today);
+}
+
+.day-num {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.chip {
+  display: block;
+  font-size: 0.7rem;
+  color: #fff;
+  background: var(--primary);
+  border-radius: 4px;
+  padding: 1px 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip.ok {
+  background: #2bb673;
+}
+
+.chip.ng {
+  background: var(--danger);
+}
+
+/* 店長の希望一覧 */
+table.requests {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 900px;
+}
+
+table.requests th,
+table.requests td {
+  border: 1px solid var(--border);
+  text-align: center;
+  font-size: 0.8rem;
+  padding: 4px 2px;
+}
+
+table.requests tbody th {
+  text-align: left;
+  white-space: nowrap;
+  padding: 4px 8px;
+}
+
+table.requests td.ok {
+  color: #1a7f45;
+  font-weight: 700;
+}
+
+table.requests td.ng {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.note-mark {
+  color: var(--muted);
+}
+
+.total {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ---------- 印刷：シフト表だけを A4 縦に ---------- */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+  :root {
+    --paper: #fff;
+    --ink: #000;
+    --ink-line: #000;
+  }
+  :root,
+  body {
+    background: #fff;
+  }
+  .slot-btn:hover,
+  .remarks.editable:hover {
+    background: none !important;
+  }
+  .no-print,
+  .backdrop {
+    display: none !important;
+  }
+  .app {
+    padding: 0;
+    max-width: none;
+  }
+  .panel {
+    border: none;
+    padding: 0;
+    background: #fff;
+  }
+  .sheet {
+    box-shadow: none;
+    padding: 0;
+  }
+  .table-wrap {
+    overflow: visible;
+  }
+  .sheet-table {
+    min-width: 0;
+  }
+  .sheet-table th,
+  .sheet-table td {
+    font-size: 9.5pt;
+  }
+  .today,
+  .sheet-table tr.mine th,
+  .sheet-table tr.mine td {
+    background: none !important;
+  }
+  .shift-text.circled {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }

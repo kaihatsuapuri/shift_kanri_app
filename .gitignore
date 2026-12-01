@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# シフト管理のデータベース（バックアップは別途）
+data/

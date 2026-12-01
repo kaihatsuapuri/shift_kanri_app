@@ -1,5 +1,5 @@
 :root {
-  --bg: #f6f7f9;
+  --bg: #f3f4f6;
   --surface: #ffffff;
   --text: #1f2328;
   --muted: #6b7280;
@@ -7,6 +7,12 @@
   --primary: #3b6cf6;
   --danger: #e5484d;
   --today: #fff7e0;
+  --hover: rgba(59, 108, 246, 0.08);
+  --mine: rgba(59, 108, 246, 0.07);
+  /* シフト表（紙）の色 */
+  --paper: #fdfdfb;
+  --ink: #222;
+  --ink-line: #555;
   font-family: system-ui, -apple-system, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -21,6 +27,11 @@
     --border: #2c3036;
     --primary: #6b8fff;
     --today: #2e2a1c;
+    --hover: rgba(107, 143, 255, 0.12);
+    --mine: rgba(107, 143, 255, 0.1);
+    --paper: #1e2125;
+    --ink: #e6e8eb;
+    --ink-line: #6b7280;
   }
 }
 

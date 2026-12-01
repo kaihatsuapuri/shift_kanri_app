@@ -1,0 +1,436 @@
+// シフト管理アプリのサーバー（Node.js 標準機能のみ・外部依存なし）
+import { createServer } from 'node:http'
+import { readFile, stat } from 'node:fs/promises'
+import { extname, join, normalize, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+import { DUTIES } from '../shared/duties.js'
+import { openDb } from './db.js'
+import {
+  clearLoginFailures,
+  createSession,
+  deleteSession,
+  getSessionUser,
+  hashPassword,
+  loginBlocked,
+  recordLoginFailure,
+  verifyPassword,
+} from './auth.js'
+
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
+const PORT = Number(process.env.PORT ?? 3000)
+const HOST = process.env.HOST ?? '0.0.0.0'
+const DB_FILE = process.env.DB_FILE ?? join(ROOT, 'data', 'shift.db')
+const DIST = join(ROOT, 'dist')
+const COOKIE = 'shift_session'
+// HTTPS で公開する場合は SECURE_COOKIE=1 にする
+const SECURE_COOKIE = process.env.SECURE_COOKIE === '1'
+
+const COLORS = ['#4f8cff', '#ff7a59', '#2bb673', '#b56cff', '#f5b700', '#ff5c8a', '#14b8c4']
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
+const LOGIN_ID_RE = /^[a-zA-Z0-9_.-]{3,32}$/
+
+export function createApp(db) {
+  // ---- helpers ----
+  class HttpError extends Error {
+    constructor(status, message) {
+      super(message)
+      this.status = status
+    }
+  }
+  const bad = (msg) => new HttpError(400, msg)
+
+  function send(res, status, body, headers = {}) {
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...headers })
+    res.end(body === undefined ? '' : JSON.stringify(body))
+  }
+
+  function parseCookies(req) {
+    const out = {}
+    for (const part of (req.headers.cookie ?? '').split(';')) {
+      const i = part.indexOf('=')
+      if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim())
+    }
+    return out
+  }
+
+  function sessionCookie(token, maxAge) {
+    return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${SECURE_COOKIE ? '; Secure' : ''}`
+  }
+
+  async function readJson(req) {
+    // 簡易 CSRF 対策：JSON 以外の更新リクエストは受け付けない
+    if (!(req.headers['content-type'] ?? '').startsWith('application/json')) {
+      throw new HttpError(415, 'Content-Type は application/json にしてください')
+    }
+    let size = 0
+    const chunks = []
+    for await (const c of req) {
+      size += c.length
+      if (size > 100_000) throw new HttpError(413, 'リクエストが大きすぎます')
+      chunks.push(c)
+    }
+    try {
+      return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}
+    } catch {
+      throw bad('JSON の形式が正しくありません')
+    }
+  }
+
+  const str = (v, name, max = 100) => {
+    if (typeof v !== 'string' || !v.trim()) throw bad(`${name} を入力してください`)
+    if (v.length > max) throw bad(`${name} が長すぎます`)
+    return v.trim()
+  }
+  const date = (v) => {
+    if (typeof v !== 'string' || !DATE_RE.test(v)) throw bad('日付の形式が正しくありません')
+    return v
+  }
+  const time = (v) => {
+    if (typeof v !== 'string' || !TIME_RE.test(v)) throw bad('時刻の形式が正しくありません')
+    return v
+  }
+  const password = (v) => {
+    if (typeof v !== 'string' || v.length < 8) throw bad('パスワードは8文字以上にしてください')
+    if (v.length > 200) throw bad('パスワードが長すぎます')
+    return v
+  }
+  const loginId = (v) => {
+    if (typeof v !== 'string' || !LOGIN_ID_RE.test(v)) {
+      throw bad('ログインIDは半角英数字（3〜32文字、_ . - 可）にしてください')
+    }
+    return v
+  }
+
+  const hasUsers = () => db.prepare('SELECT COUNT(*) AS n FROM users').get().n > 0
+
+  const staffRows = () =>
+    db
+      .prepare(
+        `SELECT id, login_id AS loginId, name, color, kind FROM users
+          WHERE role = 'staff' ORDER BY sort_order, created_at`,
+      )
+      .all()
+      .map((r) => ({ ...r }))
+
+  const DUTY_IDS = new Set(DUTIES.map((d) => d.id))
+  const duties = (v) => {
+    if (v === undefined) return []
+    if (!Array.isArray(v) || v.some((d) => !DUTY_IDS.has(d))) throw bad('担当の指定が正しくありません')
+    return [...new Set(v)]
+  }
+  const staffKind = (v) => {
+    if (v !== 'part' && v !== 'employee') throw bad('区分が正しくありません')
+    return v
+  }
+
+  function requireUser(req) {
+    const user = getSessionUser(db, parseCookies(req)[COOKIE])
+    if (!user) throw new HttpError(401, 'ログインしてください')
+    return user
+  }
+  function requireManager(req) {
+    const user = requireUser(req)
+    if (user.role !== 'manager') throw new HttpError(403, '店長のみ操作できます')
+    return user
+  }
+
+  // ---- routes ----
+  const routes = []
+  const route = (method, pattern, handler) => {
+    const keys = []
+    const re = new RegExp(
+      '^' + pattern.replace(/:(\w+)/g, (_, k) => (keys.push(k), '([^/]+)')) + '$',
+    )
+    routes.push({ method, re, keys, handler })
+  }
+
+  route('GET', '/api/status', () => ({ initialized: hasUsers() }))
+
+  // 初回セットアップ：最初の店長アカウントを作る（ユーザーが1人もいないときだけ）
+  route('POST', '/api/setup', async (req, res) => {
+    const body = await readJson(req)
+    if (hasUsers()) throw new HttpError(409, 'すでにセットアップ済みです')
+    const id = randomUUID()
+    db.prepare(
+      "INSERT INTO users (id, login_id, name, role, password_hash) VALUES (?, ?, ?, 'manager', ?)",
+    ).run(id, loginId(body.loginId), str(body.name, '名前', 50), hashPassword(password(body.password)))
+    const s = createSession(db, id)
+    res.setHeader('Set-Cookie', sessionCookie(s.token, s.maxAge))
+    return { ok: true }
+  })
+
+  route('POST', '/api/login', async (req, res) => {
+    const ip = req.socket.remoteAddress ?? ''
+    if (loginBlocked(ip)) throw new HttpError(429, 'ログイン失敗が多すぎます。しばらくしてから試してください')
+    const body = await readJson(req)
+    const row = db
+      .prepare('SELECT id, password_hash FROM users WHERE login_id = ?')
+      .get(typeof body.loginId === 'string' ? body.loginId : '')
+    if (!row || typeof body.password !== 'string' || !verifyPassword(body.password, row.password_hash)) {
+      recordLoginFailure(ip)
+      throw new HttpError(401, 'ログインIDかパスワードが違います')
+    }
+    clearLoginFailures(ip)
+    const s = createSession(db, row.id)
+    res.setHeader('Set-Cookie', sessionCookie(s.token, s.maxAge))
+    return { ok: true }
+  })
+
+  route('POST', '/api/logout', (req, res) => {
+    const token = parseCookies(req)[COOKIE]
+    if (token) deleteSession(db, token)
+    res.setHeader('Set-Cookie', sessionCookie('', 0))
+    return { ok: true }
+  })
+
+  route('GET', '/api/me', (req) => requireUser(req))
+
+  route('POST', '/api/me/password', async (req) => {
+    const user = requireUser(req)
+    const body = await readJson(req)
+    const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(user.id)
+    if (typeof body.current !== 'string' || !verifyPassword(body.current, row.password_hash)) {
+      throw bad('今のパスワードが違います')
+    }
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(password(body.next)), user.id)
+    return { ok: true }
+  })
+
+  // 画面表示に必要なデータをまとめて返す。スタッフには自分の希望だけ返す
+  route('GET', '/api/data', (req) => {
+    const user = requireUser(req)
+    const isManager = user.role === 'manager'
+    const shifts = db
+      .prepare('SELECT id, staff_id AS staffId, date, start_time AS start, end_time AS end, duties FROM shifts')
+      .all()
+      .map((r) => ({ ...r, duties: r.duties ? r.duties.split(',') : [] }))
+    const requests = db
+      .prepare(
+        `SELECT id, staff_id AS staffId, date, kind, start_time AS start, end_time AS end, note FROM requests
+          ${isManager ? '' : 'WHERE staff_id = ?'}`,
+      )
+      .all(...(isManager ? [] : [user.id]))
+      .map((r) => {
+        const o = { ...r }
+        for (const k of ['start', 'end', 'note']) if (o[k] === null) delete o[k]
+        return o
+      })
+    const notes = db
+      .prepare('SELECT staff_id AS staffId, week_start AS weekStart, note FROM week_notes')
+      .all()
+      .map((r) => ({ ...r }))
+    return { staff: staffRows(), shifts, requests, notes }
+  })
+
+  route('POST', '/api/staff', async (req) => {
+    requireManager(req)
+    const body = await readJson(req)
+    const id = randomUUID()
+    const { n: count, mx } = db
+      .prepare("SELECT COUNT(*) AS n, COALESCE(MAX(sort_order), 0) AS mx FROM users WHERE role = 'staff'")
+      .get()
+    try {
+      db.prepare(
+        `INSERT INTO users (id, login_id, name, role, kind, sort_order, color, password_hash)
+         VALUES (?, ?, ?, 'staff', ?, ?, ?, ?)`,
+      ).run(
+        id,
+        loginId(body.loginId),
+        str(body.name, '名前', 50),
+        staffKind(body.kind ?? 'part'),
+        mx + 1,
+        COLORS[count % COLORS.length],
+        hashPassword(password(body.password)),
+      )
+    } catch (e) {
+      if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'そのログインIDはすでに使われています')
+      throw e
+    }
+    return { id }
+  })
+
+  // 名前・区分の変更
+  route('PATCH', '/api/staff/:id', async (req, _res, p) => {
+    requireManager(req)
+    const body = await readJson(req)
+    const cur = db.prepare("SELECT name, kind FROM users WHERE id = ? AND role = 'staff'").get(p.id)
+    if (!cur) throw new HttpError(404, 'スタッフが見つかりません')
+    db.prepare('UPDATE users SET name = ?, kind = ? WHERE id = ?').run(
+      body.name === undefined ? cur.name : str(body.name, '名前', 50),
+      body.kind === undefined ? cur.kind : staffKind(body.kind),
+      p.id,
+    )
+    return { ok: true }
+  })
+
+  // シフト表での並び順を1つ上/下へ
+  route('POST', '/api/staff/:id/move', async (req, _res, p) => {
+    requireManager(req)
+    const body = await readJson(req)
+    const list = staffRows()
+    const i = list.findIndex((s) => s.id === p.id)
+    const j = body.dir === 'up' ? i - 1 : i + 1
+    if (i < 0) throw new HttpError(404, 'スタッフが見つかりません')
+    if (j < 0 || j >= list.length) return { ok: true }
+    ;[list[i], list[j]] = [list[j], list[i]]
+    const upd = db.prepare('UPDATE users SET sort_order = ? WHERE id = ?')
+    list.forEach((s, k) => upd.run(k + 1, s.id))
+    return { ok: true }
+  })
+
+  route('DELETE', '/api/staff/:id', (req, _res, p) => {
+    requireManager(req)
+    db.prepare("DELETE FROM users WHERE id = ? AND role = 'staff'").run(p.id)
+    return { ok: true }
+  })
+
+  // 店長がスタッフのパスワードを再設定（忘れたとき用）
+  route('POST', '/api/staff/:id/password', async (req, _res, p) => {
+    requireManager(req)
+    const body = await readJson(req)
+    const r = db
+      .prepare("UPDATE users SET password_hash = ? WHERE id = ? AND role = 'staff'")
+      .run(hashPassword(password(body.password)), p.id)
+    if (!r.changes) throw new HttpError(404, 'スタッフが見つかりません')
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(p.id)
+    return { ok: true }
+  })
+
+  route('PUT', '/api/shifts/:id', async (req, _res, p) => {
+    requireManager(req)
+    const body = await readJson(req)
+    const staff = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'staff'").get(String(body.staffId))
+    if (!staff) throw bad('スタッフが見つかりません')
+    db.prepare(
+      `INSERT INTO shifts (id, staff_id, date, start_time, end_time, duties) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET staff_id = excluded.staff_id, date = excluded.date,
+         start_time = excluded.start_time, end_time = excluded.end_time, duties = excluded.duties`,
+    ).run(p.id, staff.id, date(body.date), time(body.start), time(body.end), duties(body.duties).join(','))
+    return { ok: true }
+  })
+
+  route('DELETE', '/api/shifts/:id', (req, _res, p) => {
+    requireManager(req)
+    db.prepare('DELETE FROM shifts WHERE id = ?').run(p.id)
+    return { ok: true }
+  })
+
+  // 希望はスタッフ本人だけが出せる（1人1日1件）
+  route('PUT', '/api/requests/:id', async (req, _res, p) => {
+    const user = requireUser(req)
+    if (user.role !== 'staff') throw new HttpError(403, 'シフト希望はスタッフが提出します')
+    const body = await readJson(req)
+    const kind = body.kind === 'available' || body.kind === 'unavailable' ? body.kind : null
+    if (!kind) throw bad('希望の種類が正しくありません')
+    const d = date(body.date)
+    const start = kind === 'available' ? time(body.start) : null
+    const end = kind === 'available' ? time(body.end) : null
+    const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 200) : null
+    db.prepare('DELETE FROM requests WHERE staff_id = ? AND date = ? AND id <> ?').run(user.id, d, p.id)
+    const existing = db.prepare('SELECT staff_id FROM requests WHERE id = ?').get(p.id)
+    if (existing && existing.staff_id !== user.id) throw new HttpError(403, '他の人の希望は変更できません')
+    db.prepare(
+      `INSERT INTO requests (id, staff_id, date, kind, start_time, end_time, note) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET date = excluded.date, kind = excluded.kind,
+         start_time = excluded.start_time, end_time = excluded.end_time, note = excluded.note`,
+    ).run(p.id, user.id, d, kind, start, end, note)
+    return { ok: true }
+  })
+
+  route('DELETE', '/api/requests/:id', (req, _res, p) => {
+    const user = requireUser(req)
+    db.prepare('DELETE FROM requests WHERE id = ? AND staff_id = ?').run(p.id, user.id)
+    return { ok: true }
+  })
+
+  // シフト表の備考（空文字なら削除）
+  route('PUT', '/api/notes/:staffId/:weekStart', async (req, _res, p) => {
+    requireManager(req)
+    const body = await readJson(req)
+    const note = typeof body.note === 'string' ? body.note.trim().slice(0, 200) : ''
+    date(p.weekStart)
+    if (!note) {
+      db.prepare('DELETE FROM week_notes WHERE staff_id = ? AND week_start = ?').run(p.staffId, p.weekStart)
+    } else {
+      const staff = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'staff'").get(p.staffId)
+      if (!staff) throw new HttpError(404, 'スタッフが見つかりません')
+      db.prepare(
+        `INSERT INTO week_notes (staff_id, week_start, note) VALUES (?, ?, ?)
+         ON CONFLICT(staff_id, week_start) DO UPDATE SET note = excluded.note`,
+      ).run(p.staffId, p.weekStart, note)
+    }
+    return { ok: true }
+  })
+
+  // ---- static files (ビルド済みの画面) ----
+  const MIME = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.ico': 'image/x-icon',
+    '.json': 'application/json',
+    '.woff2': 'font/woff2',
+  }
+
+  async function serveStatic(req, res, pathname) {
+    const safe = normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, '')
+    let file = join(DIST, safe)
+    if (!file.startsWith(DIST)) file = join(DIST, 'index.html')
+    try {
+      if (!(await stat(file)).isFile()) throw new Error()
+    } catch {
+      file = join(DIST, 'index.html') // SPA のフォールバック
+    }
+    try {
+      const body = await readFile(file)
+      res.writeHead(200, {
+        'Content-Type': MIME[extname(file)] ?? 'application/octet-stream',
+        'Cache-Control': file.includes(`${join(DIST, 'assets')}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
+      })
+      res.end(req.method === 'HEAD' ? undefined : body)
+    } catch {
+      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' })
+      res.end('画面がビルドされていません。先に npm run build を実行してください。')
+    }
+  }
+
+  // ---- main handler ----
+  return async function handler(req, res) {
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('X-Frame-Options', 'DENY')
+    res.setHeader('Referrer-Policy', 'same-origin')
+
+    if (!url.pathname.startsWith('/api/')) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'Method Not Allowed' })
+      return serveStatic(req, res, url.pathname)
+    }
+
+    for (const r of routes) {
+      const m = r.re.exec(url.pathname)
+      if (!m || r.method !== req.method) continue
+      const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]))
+      try {
+        const result = await r.handler(req, res, params)
+        return send(res, 200, result)
+      } catch (e) {
+        if (e instanceof HttpError) return send(res, e.status, { error: e.message })
+        console.error(e)
+        return send(res, 500, { error: 'サーバーでエラーが発生しました' })
+      }
+    }
+    send(res, 404, { error: 'Not Found' })
+  }
+}
+
+// 直接実行されたときだけサーバーを起動（テストからは createApp を使う）
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const db = openDb(DB_FILE)
+  createServer(createApp(db)).listen(PORT, HOST, () => {
+    console.log(`シフト管理サーバー起動: http://localhost:${PORT}  (DB: ${DB_FILE})`)
+  })
+}

@@ -1,0 +1,75 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { Shift, ShiftRequest, Staff, WeekNote } from '../types'
+import { api } from './api'
+
+type Data = { staff: Staff[]; shifts: Shift[]; requests: ShiftRequest[]; notes: WeekNote[] }
+const EMPTY: Data = { staff: [], shifts: [], requests: [], notes: [] }
+
+/**
+ * サーバーのデータと操作をまとめたフック。
+ * 操作のたびにサーバーへ保存し、最新のデータを取り直す。
+ * 他の人の変更は 30 秒ごと・タブに戻ったときに反映する。
+ */
+export function useAppData(onError: (msg: string) => void) {
+  const [data, setData] = useState<Data>(EMPTY)
+  const [loading, setLoading] = useState(true)
+
+  const reload = useCallback(async () => {
+    try {
+      setData(await api<Data>('GET', '/data'))
+    } catch (e) {
+      onError((e as Error).message)
+    } finally {
+      setLoading(false)
+    }
+  }, [onError])
+
+  useEffect(() => {
+    reload()
+    const timer = setInterval(reload, 30_000)
+    const onFocus = () => document.visibilityState === 'visible' && reload()
+    document.addEventListener('visibilitychange', onFocus)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onFocus)
+    }
+  }, [reload])
+
+  const actions = useMemo(() => {
+    const run = async (fn: () => Promise<unknown>): Promise<boolean> => {
+      try {
+        await fn()
+        await reload()
+        return true
+      } catch (e) {
+        onError((e as Error).message)
+        return false
+      }
+    }
+    return {
+      reload,
+      addStaff: (s: { name: string; loginId: string; password: string; kind: Staff['kind'] }) =>
+        run(() => api('POST', '/staff', s)),
+      updateStaff: (id: string, patch: Partial<Pick<Staff, 'name' | 'kind'>>) =>
+        run(() => api('PATCH', `/staff/${id}`, patch)),
+      moveStaff: (id: string, dir: 'up' | 'down') => run(() => api('POST', `/staff/${id}/move`, { dir })),
+      removeStaff: (id: string) => run(() => api('DELETE', `/staff/${id}`)),
+      resetStaffPassword: (id: string, password: string) =>
+        run(() => api('POST', `/staff/${id}/password`, { password })),
+      /** あるスタッフ・ある日のシフトをまとめて置き換える（1日2回勤務に対応） */
+      saveDayShifts: (staffId: string, date: string, next: Shift[], prev: Shift[]) =>
+        run(async () => {
+          for (const old of prev) if (!next.some((n) => n.id === old.id)) await api('DELETE', `/shifts/${old.id}`)
+          for (const s of next) await api('PUT', `/shifts/${s.id}`, { ...s, staffId, date })
+        }),
+      setNote: (staffId: string, weekStart: string, note: string) =>
+        run(() => api('PUT', `/notes/${staffId}/${weekStart}`, { note })),
+      upsertRequest: (req: ShiftRequest) => run(() => api('PUT', `/requests/${req.id}`, req)),
+      deleteRequest: (id: string) => run(() => api('DELETE', `/requests/${id}`)),
+    }
+  }, [reload, onError])
+
+  return { ...data, loading, ...actions }
+}
+
+export type AppData = ReturnType<typeof useAppData>

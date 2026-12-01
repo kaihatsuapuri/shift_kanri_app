@@ -1,47 +1,151 @@
 import { useState } from 'react'
-import type { Shift, Staff } from '../types'
+import type { Shift, ShiftRequest, Staff } from '../types'
+import { formatDateJa, formatRange, parseRange } from '../lib/date'
+import { DUTIES } from '../../shared/duties.js'
 
 type Props = {
   staff: Staff
   date: string
-  shift?: Shift
-  onSave: (start: string, end: string) => void
-  onDelete?: () => void
+  shifts: Shift[]
+  request?: ShiftRequest
+  onSave: (next: Shift[]) => void
   onClose: () => void
 }
 
-export function ShiftDialog({ staff, date, shift, onSave, onDelete, onClose }: Props) {
-  const [start, setStart] = useState(shift?.start ?? '10:00')
-  const [end, setEnd] = useState(shift?.end ?? '18:00')
+type Row = { id: string; text: string; duties: string[] }
+
+const MAX_PER_DAY = 2
+
+/** 1人1日のシフト（最大2回）をまとめて編集 */
+export function ShiftDialog({ staff, date, shifts, request, onSave, onClose }: Props) {
+  const initial: Row[] = shifts.length
+    ? [...shifts]
+        .sort((a, b) => a.start.localeCompare(b.start))
+        .map((s) => ({ id: s.id, text: formatRange(s.start, s.end), duties: s.duties }))
+    : [
+        {
+          id: crypto.randomUUID(),
+          text: request?.kind === 'available' && request.start && request.end ? formatRange(request.start, request.end) : '',
+          duties: [],
+        },
+      ]
+  const [rows, setRows] = useState<Row[]>(initial)
+  const [error, setError] = useState('')
+
+  const update = (i: number, patch: Partial<Row>) =>
+    setRows((rs) => rs.map((r, k) => (k === i ? { ...r, ...patch } : r)))
+
+  const save = () => {
+    const next: Shift[] = []
+    for (const r of rows) {
+      if (!r.text.trim()) continue // 空欄は削除扱い
+      const range = parseRange(r.text)
+      if (!range) {
+        setError(`「${r.text}」は読み取れません。例：6.5-14、9-17.5、8:30-14`)
+        return
+      }
+      next.push({ id: r.id, staffId: staff.id, date, ...range, duties: r.duties })
+    }
+    onSave(next)
+  }
 
   return (
     <div className="backdrop" onClick={onClose}>
-      <div className="dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+      <form
+        className="dialog"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault()
+          save()
+        }}
+        role="dialog"
+        aria-modal="true"
+      >
         <h3>
-          {staff.name} ・ {date}
+          {staff.name} ・ {formatDateJa(date)}
         </h3>
-        <div className="row">
-          <label>
-            開始
-            <input type="time" value={start} onChange={(e) => setStart(e.target.value)} />
-          </label>
-          <label>
-            終了
-            <input type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
-          </label>
-        </div>
+        {request && (
+          <p className={`req-info ${request.kind === 'available' ? 'ok' : 'ng'}`}>
+            本人の希望：
+            {request.kind === 'available' && request.start && request.end
+              ? `○ ${formatRange(request.start, request.end)}`
+              : '× 出勤できない'}
+            {request.note && `（${request.note}）`}
+          </p>
+        )}
+
+        {rows.map((r, i) => (
+          <div key={r.id} className="shift-row">
+            <label className="block">
+              {rows.length > 1 ? `${i + 1}回目の時間` : '時間'}
+              <div className="row nowrap">
+                <input
+                  value={r.text}
+                  onChange={(e) => update(i, { text: e.target.value })}
+                  placeholder="例 6.5-14"
+                  inputMode="decimal"
+                  autoFocus={i === 0}
+                  aria-label={`${i + 1}回目の時間`}
+                />
+                {rows.length > 1 && (
+                  <button
+                    type="button"
+                    className="link danger"
+                    onClick={() => setRows((rs) => rs.filter((_, k) => k !== i))}
+                  >
+                    消す
+                  </button>
+                )}
+              </div>
+            </label>
+            <div className="duties">
+              {DUTIES.map((d) => {
+                const on = r.duties.includes(d.id)
+                return (
+                  <button
+                    type="button"
+                    key={d.id}
+                    className={`duty-toggle ${on ? 'on' : ''}`}
+                    style={{ '--duty': d.color } as React.CSSProperties}
+                    aria-pressed={on}
+                    onClick={() =>
+                      update(i, { duties: on ? r.duties.filter((x) => x !== d.id) : [...r.duties, d.id] })
+                    }
+                  >
+                    <span className="duty-ring" />
+                    {d.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+
+        {rows.length < MAX_PER_DAY && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => setRows((rs) => [...rs, { id: crypto.randomUUID(), text: '', duties: [] }])}
+          >
+            ＋ この日にもう1回入る（中抜け）
+          </button>
+        )}
+
+        <p className="muted small">時間は「6.5-14」（6.5 = 6:30）や「8:30-14」の形で入力。空欄にして保存すると削除されます。</p>
+        {error && <p className="error">{error}</p>}
+
         <div className="row end">
-          {onDelete && (
-            <button className="danger" onClick={onDelete}>
-              削除
+          {shifts.length > 0 && (
+            <button type="button" className="danger" onClick={() => onSave([])}>
+              この日のシフトを削除
             </button>
           )}
-          <button className="secondary" onClick={onClose}>
+          <button type="button" className="secondary" onClick={onClose}>
             キャンセル
           </button>
-          <button onClick={() => onSave(start, end)}>保存</button>
+          <button type="submit">保存</button>
         </div>
-      </div>
+      </form>
     </div>
   )
 }
