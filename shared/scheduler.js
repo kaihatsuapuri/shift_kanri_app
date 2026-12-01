@@ -175,9 +175,10 @@ function rng(seed) {
  * @param {Array} o.staff スキル付きのスタッフ一覧
  * @param {Array} o.requests シフト希望
  * @param {Array} o.existing その週にすでに入っているシフト
+ * @param {Array} [o.marks] 斜線（休み）のマス
  * @param {'fill'|'replace'} o.mode fill: 今のシフトを残して足りない所を埋める / replace: 作り直す
  */
-export function proposeWeek({ dayKeys, staff, requests, existing, settings: raw, mode = 'fill', seed = 1 }) {
+export function proposeWeek({ dayKeys, staff, requests, existing, marks = [], settings: raw, mode = 'fill', seed = 1 }) {
   const settings = normalizeSettings(raw)
   const rand = rng(seed)
   const staffById = new Map(staff.map((s) => [s.id, s]))
@@ -217,6 +218,8 @@ export function proposeWeek({ dayKeys, staff, requests, existing, settings: raw,
     const avail = new Map()
     for (const st of staff) {
       if (used.has(st.id)) continue
+      // 斜線（休み）の日は入れない
+      if (marks.some((m) => m.staffId === st.id && m.date === date)) continue
       const r = requests.find((x) => x.staffId === st.id && x.date === date)
       let ranges = []
       if (r?.kind === 'unavailable') continue

@@ -163,7 +163,14 @@ function Main({ me, onLogout }: { me: Me; onLogout: () => void }) {
                   印刷
                 </button>
               </div>
-              <WeekTable weekStart={weekStart} today={today} data={data} me={meStaff} />
+              <WeekTable
+                weekStart={weekStart}
+                today={today}
+                data={data}
+                me={meStaff}
+                onPrevWeek={() => setWeekStart((d) => addDays(d, -7))}
+                onNextWeek={() => setWeekStart((d) => addDays(d, 7))}
+              />
             </>
           )}
           {tab === 'month' && (

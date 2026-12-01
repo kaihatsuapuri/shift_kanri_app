@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { Shift, ShiftRequest, Staff, WeekLock, WeekNote } from '../types'
+import type { CellMark, Shift, ShiftRequest, Staff, WeekLock, WeekNote } from '../types'
 import { api } from './api'
 import type { ProposedShift, Settings, DayCoverage } from '../../shared/scheduler.js'
 
@@ -9,10 +9,11 @@ type Data = {
   requests: ShiftRequest[]
   notes: WeekNote[]
   locks: WeekLock[]
+  marks: CellMark[]
   /** AIシフト提案の設定（店長にだけ届く） */
   settings?: Settings
 }
-const EMPTY: Data = { staff: [], shifts: [], requests: [], notes: [], locks: [] }
+const EMPTY: Data = { staff: [], shifts: [], requests: [], notes: [], locks: [], marks: [] }
 
 export type Proposal = {
   shifts: ProposedShift[]
@@ -84,6 +85,8 @@ export function useAppData(onError: (msg: string) => void) {
         run(async () => {
           for (const it of items) await api('PUT', `/duties/${it.date}/${it.dutyId}`, { shiftId: it.shiftId })
         }),
+      setMark: (staffId: string, date: string, on: boolean) =>
+        run(() => api('PUT', '/marks', { staffId, date, on })),
       saveSettings: (settings: Settings) => run(() => api('PUT', '/settings', settings)),
       /** 提案を作る（保存はしない） */
       propose: async (weekStart: string, mode: 'fill' | 'replace', seed: number): Promise<Proposal | null> => {

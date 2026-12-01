@@ -61,6 +61,13 @@ export function openDb(file) {
       PRIMARY KEY (staff_id, position)
     );
 
+    -- シフト表のマスの斜線（休み）。スタッフ×日付
+    CREATE TABLE IF NOT EXISTS cell_marks (
+      staff_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      date     TEXT NOT NULL,
+      PRIMARY KEY (staff_id, date)
+    );
+
     -- 店長の設定（AIシフト提案の必要人数など）
     CREATE TABLE IF NOT EXISTS settings (
       key   TEXT PRIMARY KEY,

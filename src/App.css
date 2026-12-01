@@ -1003,6 +1003,212 @@ details.settings summary {
   border-width: 2px;
 }
 
+/* ---------- スマホ操作（タップ・ダブルタップ・長押し・スワイプ） ---------- */
+.slot-btn {
+  -webkit-touch-callout: none; /* iOS の長押しメニューを出さない */
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation; /* ダブルタップで拡大しない */
+}
+
+/* 斜線（休み）。紙と同じく印刷にも出す */
+.sheet-table td.slashed {
+  background-image: linear-gradient(
+    to bottom right,
+    transparent calc(50% - 0.8px),
+    var(--ink-line) calc(50% - 0.8px),
+    var(--ink-line) calc(50% + 0.8px),
+    transparent calc(50% + 0.8px)
+  );
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.sheet.slide-left {
+  animation: slide-in-left 0.22s ease-out;
+}
+
+.sheet.slide-right {
+  animation: slide-in-right 0.22s ease-out;
+}
+
+@keyframes slide-in-left {
+  from {
+    transform: translateX(24px);
+    opacity: 0.4;
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    transform: translateX(-24px);
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet.slide-left,
+  .sheet.slide-right {
+    animation: none;
+  }
+}
+
+/* 縦スクロールしても日付の行が見えるように */
+.sheet-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--paper);
+}
+
+.gesture-help {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin: 10px 0 4px;
+}
+
+.gesture-help b {
+  color: var(--text);
+  margin-right: 4px;
+}
+
+/* 長押しメニュー（スマホでは下から） */
+.sheet-menu-backdrop {
+  align-items: end;
+}
+
+.cell-menu {
+  background: var(--surface);
+  border-radius: 14px;
+  width: 100%;
+  max-width: 420px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.2);
+  animation: menu-up 0.15s ease-out;
+}
+
+@keyframes menu-up {
+  from {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+}
+
+@media (min-width: 641px) {
+  .sheet-menu-backdrop {
+    align-items: center;
+  }
+}
+
+.cell-menu-head {
+  padding: 8px 12px 10px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+
+.cell-menu button {
+  background: transparent;
+  color: var(--text);
+  border: none;
+  text-align: left;
+  padding: 12px 14px;
+  font-size: 1rem;
+  border-radius: 8px;
+}
+
+.cell-menu button:hover,
+.cell-menu button:focus-visible {
+  background: var(--hover);
+}
+
+.cell-menu button.danger-text {
+  color: var(--danger);
+}
+
+.cell-menu button.cancel {
+  text-align: center;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 8px 8px;
+  margin-top: 4px;
+}
+
+.ok-text {
+  color: #1a7f45;
+}
+
+.ng-text {
+  color: var(--danger);
+}
+
+/* スマホ：表を画面幅に収める（横スワイプは週の移動に使うため、表は横スクロールさせない） */
+@media (max-width: 640px) {
+  .app {
+    padding: 8px 8px 24px;
+  }
+  .panel {
+    padding: 10px;
+  }
+  .sheet {
+    padding: 10px 4px 14px;
+  }
+  .table-wrap:has(.sheet-table) {
+    overflow: visible;
+  }
+  .sheet-table {
+    min-width: 0;
+  }
+  .sheet-table col.col-name {
+    width: 16%;
+  }
+  .sheet-table col.col-remarks {
+    width: 0;
+  }
+  .sheet-table .rm {
+    display: none;
+  }
+  .sheet-table th,
+  .sheet-table td {
+    font-size: 0.66rem;
+  }
+  .sheet-table th.name {
+    padding: 4px 2px;
+    letter-spacing: 0;
+  }
+  .shift-text {
+    white-space: normal;
+    padding: 0 1px;
+    line-height: 1.15;
+  }
+  .slot-btn {
+    min-height: 40px; /* 指で押しやすい高さ */
+  }
+  .sheet-meta {
+    padding-left: 4px;
+    font-size: 0.7rem;
+  }
+  .sheet-legend {
+    gap: 6px;
+  }
+  .skill-mini {
+    flex-wrap: wrap;
+    gap: 0 2px;
+  }
+  .req-hint {
+    font-size: 0.6rem;
+    overflow-wrap: anywhere;
+  }
+  .req-hint-line {
+    white-space: normal;
+  }
+}
+
 /* ---------- dialog ---------- */
 .backdrop {
   position: fixed;

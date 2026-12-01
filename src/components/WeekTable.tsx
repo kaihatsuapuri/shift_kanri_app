@@ -7,6 +7,8 @@ import { POSITIONS } from '../../shared/positions.js'
 import { holidayName } from '../../shared/holidays.js'
 import { dayCoverage } from '../../shared/scheduler.js'
 import { ShiftDialog } from './ShiftDialog'
+import { CellMenu, type Clip } from './CellMenu'
+import { useCellGestures, useSwipe } from '../lib/gestures'
 
 type Props = {
   weekStart: Date
@@ -14,6 +16,9 @@ type Props = {
   data: AppData
   /** スタッフとして見ているときはそのスタッフ（閲覧のみ） */
   me?: Staff
+  /** 横スワイプで週を移動 */
+  onPrevWeek?: () => void
+  onNextWeek?: () => void
 }
 
 const dutyById = new Map(DUTIES.map((d) => [d.id, d]))
@@ -35,7 +40,9 @@ function ShiftText({ shift, showPos }: { shift: Shift; showPos?: boolean }) {
       style={colors.length ? { boxShadow: shadow, margin: `${1 + colors.length * 2.5}px` } : undefined}
       title={shift.duties.map((id) => dutyById.get(id)?.label).join('・') || undefined}
     >
-      {formatRange(shift.start, shift.end)}
+      {formatRange(shift.start, shift.end)
+        .split('-')
+        .map((t, i) => (i === 0 ? t : [<wbr key={i} />, '-' + t]))}
       {pos && (
         <span className="pos-mini no-print" style={{ color: pos.color }} title={pos.label}>
           {pos.short}
@@ -47,12 +54,29 @@ function ShiftText({ shift, showPos }: { shift: Shift; showPos?: boolean }) {
 
 const dayHours = (list: Shift[]) => list.reduce((sum, s) => sum + hoursBetween(s.start, s.end), 0)
 
-export function WeekTable({ weekStart, today, data, me }: Props) {
+export function WeekTable({ weekStart, today, data, me, onPrevWeek, onNextWeek }: Props) {
   const [editing, setEditing] = useState<{ staffId: string; date: string } | null>(null)
   // 担当モード：担当を選んでマスを押すと丸がつく（店長のみ）
   const [dutyMode, setDutyMode] = useState(false)
   const [activeDuty, setActiveDuty] = useState(DUTIES[0].id)
   const [busy, setBusy] = useState(false)
+  // 長押しメニュー・コピーした時間・スワイプの向き
+  const [menu, setMenu] = useState<{ staffId: string; date: string } | null>(null)
+  const [clip, setClip] = useState<Clip | null>(null)
+  const [slide, setSlide] = useState<'left' | 'right' | null>(null)
+  const gestures = useCellGestures()
+  const swipe = useSwipe(
+    () => {
+      if (!onNextWeek || editing || menu) return
+      setSlide('left')
+      onNextWeek()
+    },
+    () => {
+      if (!onPrevWeek || editing || menu) return
+      setSlide('right')
+      onPrevWeek()
+    },
+  )
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
   const dayKeys = days.map(toDateKey)
   const weekKey = dayKeys[0]
@@ -66,6 +90,8 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
     data.shifts.filter((s) => s.staffId === staffId && s.date === date).sort((a, b) => a.start.localeCompare(b.start))
   const findReq = (staffId: string, date: string) =>
     data.requests.find((r) => r.staffId === staffId && r.date === date)
+  const isSlashed = (staffId: string, date: string) => data.marks.some((m) => m.staffId === staffId && m.date === date)
+  const toggleSlash = (staffId: string, date: string) => data.setMark(staffId, date, !isSlashed(staffId, date))
   const noteOf = (staffId: string) =>
     data.notes.find((n) => n.staffId === staffId && n.weekStart === weekKey)?.note ?? ''
 
@@ -123,7 +149,7 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
           const list = shiftsOf(s.id, key)
           const req = canEdit && list.length === 0 ? findReq(s.id, key) : undefined
           return (
-            <td key={key} className={`slot ${key === today ? 'today' : ''}`}>
+            <td key={key} className={`slot ${key === today ? 'today' : ''} ${isSlashed(s.id, key) ? 'slashed' : ''}`}>
               {dutyMode ? (
                 <div className="slot-btn duty-slot">
                   {list.map((sh) => (
@@ -142,8 +168,13 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
               <button
                 className="slot-btn"
                 disabled={!canEditRow(s.id)}
-                onClick={() => setEditing({ staffId: s.id, date: key })}
+                {...gestures(`${s.id}|${key}`, {
+                  tap: () => setEditing({ staffId: s.id, date: key }),
+                  double: () => toggleSlash(s.id, key),
+                  long: () => setMenu({ staffId: s.id, date: key }),
+                })}
                 aria-label={`${s.name} ${key} のシフト`}
+                aria-haspopup="menu"
               >
                 {list.map((sh) => (
                   <span key={sh.id} className="slot-line">
@@ -164,7 +195,7 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
             </td>
           )
         })}
-        <td className={`remarks ${canEdit ? 'editable' : ''}`} onClick={() => editNote(s)}>
+        <td className={`remarks rm ${canEdit ? 'editable' : ''}`} onClick={() => editNote(s)}>
           {s.kind === 'employee' && <div className="remarks-total">{fmtHours(weekTotal)}</div>}
           {note && <div className="remarks-note">{note}</div>}
         </td>
@@ -225,7 +256,12 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
           )}
         </div>
       )}
-      <div className={`sheet ${dutyMode ? 'duty-mode' : ''}`} style={dutyMode ? ({ '--duty': active.color } as React.CSSProperties) : undefined}>
+      <div
+        key={weekKey}
+        className={`sheet ${dutyMode ? 'duty-mode' : ''} ${slide ? `slide-${slide}` : ''}`}
+        style={dutyMode ? ({ '--duty': active.color } as React.CSSProperties) : undefined}
+        {...swipe}
+      >
         <div className="sheet-title">シ フ ト 表</div>
         <div className="sheet-meta">
           <span>{weekStart.getFullYear()}年</span>
@@ -263,7 +299,7 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
                     )}
                   </th>
                 ))}
-                <th>備 考</th>
+                <th className="rm">備 考</th>
               </tr>
             </thead>
             <tbody>
@@ -294,7 +330,7 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
                       </td>
                     )
                   })}
-                  <td />
+                  <td className="rm" />
                 </tr>
               )}
               <tr className="sum">
@@ -302,25 +338,96 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
                 {partTotals.map((h, i) => (
                   <td key={dayKeys[i]}>{fmtHours(h)}</td>
                 ))}
-                <td>{fmtHours(sum(partTotals))}</td>
+                <td className="rm">{fmtHours(sum(partTotals))}</td>
               </tr>
               <tr className="grand">
                 <th scope="row">(総合計)</th>
                 {allTotals.map((h, i) => (
                   <td key={dayKeys[i]}>({fmtHours(h)})</td>
                 ))}
-                <td>({fmtHours(sum(allTotals))})</td>
+                <td className="rm">({fmtHours(sum(allTotals))})</td>
               </tr>
             </tfoot>
           </table>
         </div>
       </div>
 
+      <div className="gesture-help no-print" aria-label="操作方法">
+        <span>
+          <b>タップ</b>勤務時間の入力・編集
+        </span>
+        <span>
+          <b>ダブルタップ</b>斜線の追加・解除
+        </span>
+        <span>
+          <b>長押し</b>詳細メニュー
+        </span>
+        <span>
+          <b>横スワイプ</b>日付（週）の移動
+        </span>
+        <span>
+          <b>縦スクロール</b>スタッフ一覧の移動
+        </span>
+      </div>
       {canEdit && (
         <p className="muted small no-print">
-          マスをクリックしてシフトを入力（例：6.5-14）。備考欄もクリックで編集できます。担当の振り分けと週の確定は「管理者画面」から行います。
+          時間は「6.5-14」の形で入力。備考欄もタップで編集できます。担当の振り分けと週の確定は「管理者画面」から行います。
         </p>
       )}
+
+      {menu &&
+        (() => {
+          const st = data.staff.find((x) => x.id === menu.staffId)
+          if (!st) return null
+          const list = shiftsOf(menu.staffId, menu.date)
+          const close = () => setMenu(null)
+          return (
+            <CellMenu
+              staff={st}
+              date={menu.date}
+              shifts={list}
+              request={findReq(menu.staffId, menu.date)}
+              slashed={isSlashed(menu.staffId, menu.date)}
+              clip={clip}
+              onClose={close}
+              onEdit={() => {
+                close()
+                setEditing(menu)
+              }}
+              onToggleSlash={() => {
+                close()
+                toggleSlash(menu.staffId, menu.date)
+              }}
+              onCopy={() => {
+                setClip({ name: st.name, ranges: list.map((x) => ({ start: x.start, end: x.end, position: x.position })) })
+                close()
+              }}
+              onPaste={() => {
+                if (!clip) return
+                close()
+                data.saveDayShifts(
+                  menu.staffId,
+                  menu.date,
+                  clip.ranges.map((r) => ({
+                    id: crypto.randomUUID(),
+                    staffId: menu.staffId,
+                    date: menu.date,
+                    start: r.start,
+                    end: r.end,
+                    duties: [],
+                    position: canEdit ? r.position : undefined,
+                  })),
+                  list,
+                )
+              }}
+              onDelete={() => {
+                if (!confirm(`${st.name} さんの ${menu.date} のシフトを削除しますか？`)) return
+                close()
+                data.saveDayShifts(menu.staffId, menu.date, [], list)
+              }}
+            />
+          )
+        })()}
 
       {editing && editingStaff && (
         <ShiftDialog

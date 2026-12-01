@@ -57,3 +57,9 @@ export type Me = {
   role: 'manager' | 'staff'
   color: string
 }
+
+/** シフト表のマスの斜線（休み） */
+export type CellMark = {
+  staffId: string
+  date: string
+}

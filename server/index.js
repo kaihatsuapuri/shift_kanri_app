@@ -260,7 +260,11 @@ export function createApp(db) {
       }
       staff = staff.map((s) => ({ ...s, skills: skills.get(s.id) ?? {} }))
     }
-    return { staff, shifts, requests, notes, locks, ...(isManager ? { settings: loadSettings() } : {}) }
+    const marks = db
+      .prepare('SELECT staff_id AS staffId, date FROM cell_marks')
+      .all()
+      .map((r) => ({ ...r }))
+    return { staff, shifts, requests, notes, locks, marks, ...(isManager ? { settings: loadSettings() } : {}) }
   })
 
   route('POST', '/api/staff', async (req) => {
@@ -408,6 +412,19 @@ export function createApp(db) {
     if (!existing) return { ok: true }
     checkShiftEdit(user, existing.staff_id, existing.date)
     db.prepare('DELETE FROM shifts WHERE id = ?').run(p.id)
+    return { ok: true }
+  })
+
+  // マスの斜線（休み）をつける／外す。シフトの変更と同じ権限
+  route('PUT', '/api/marks', async (req) => {
+    const user = requireUser(req)
+    const body = await readJson(req)
+    const d = date(body.date)
+    const staff = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'staff'").get(String(body.staffId))
+    if (!staff) throw bad('スタッフが見つかりません')
+    checkShiftEdit(user, staff.id, d)
+    if (body.on) db.prepare('INSERT OR IGNORE INTO cell_marks (staff_id, date) VALUES (?, ?)').run(staff.id, d)
+    else db.prepare('DELETE FROM cell_marks WHERE staff_id = ? AND date = ?').run(staff.id, d)
     return { ok: true }
   })
 
@@ -560,7 +577,12 @@ export function createApp(db) {
       )
       .all(dayKeys[0], dayKeys[6])
       .map((r) => ({ ...r, position: r.position || undefined }))
+    const marks = db
+      .prepare('SELECT staff_id AS staffId, date FROM cell_marks WHERE date BETWEEN ? AND ?')
+      .all(dayKeys[0], dayKeys[6])
+      .map((r) => ({ ...r }))
     const result = proposeWeek({
+      marks,
       dayKeys,
       staff,
       requests,
