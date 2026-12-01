@@ -4,6 +4,7 @@ import { WEEKDAYS, addDays, fmtHours, formatRange, formatRequestTimes, hoursBetw
 import type { AppData } from '../lib/store'
 import { DUTIES } from '../../shared/duties.js'
 import { ShiftDialog } from './ShiftDialog'
+import { DutyAssign } from './DutyAssign'
 
 type Props = {
   weekStart: Date
@@ -180,6 +181,8 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
           </table>
         </div>
       </div>
+
+      {canEdit && <DutyAssign days={days} dayKeys={dayKeys} today={today} data={data} />}
 
       {canEdit && (
         <p className="muted small no-print">

@@ -480,6 +480,64 @@ button.link.danger {
   font-size: 0.75rem;
 }
 
+/* ---------- 担当の振り分け ---------- */
+.duty-assign {
+  margin-top: 20px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
+.duty-assign h3 {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.badge {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(43, 182, 115, 0.15);
+  color: #1a7f45;
+}
+
+.badge.warn {
+  background: rgba(229, 72, 77, 0.12);
+  color: var(--danger);
+}
+
+.duty-table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 760px;
+  margin-top: 8px;
+  table-layout: fixed;
+}
+
+.duty-table th,
+.duty-table td {
+  border: 1px solid var(--border);
+  padding: 4px;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.duty-table th:first-child {
+  width: 96px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.duty-table td.empty {
+  background: rgba(229, 72, 77, 0.06);
+}
+
+.duty-table select {
+  width: 100%;
+  font-size: 0.8rem;
+  padding: 4px;
+  border-width: 2px;
+}
+
 /* ---------- dialog ---------- */
 .backdrop {
   position: fixed;

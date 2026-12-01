@@ -352,6 +352,38 @@ export function createApp(db) {
     return { ok: true }
   })
 
+  // 担当の振り分け：その日の担当を指定のシフトに付け替える（shiftId が null なら担当なし）
+  route('PUT', '/api/duties/:date/:dutyId', async (req, _res, p) => {
+    requireManager(req)
+    const body = await readJson(req)
+    const d = date(p.date)
+    if (!DUTY_IDS.has(p.dutyId)) throw bad('担当の指定が正しくありません')
+    const target =
+      body.shiftId == null
+        ? null
+        : db.prepare('SELECT id FROM shifts WHERE id = ? AND date = ?').get(String(body.shiftId), d)
+    if (body.shiftId != null && !target) throw bad('その日のシフトが見つかりません')
+
+    const rows = db.prepare('SELECT id, duties FROM shifts WHERE date = ?').all(d)
+    const upd = db.prepare('UPDATE shifts SET duties = ? WHERE id = ?')
+    db.exec('BEGIN')
+    try {
+      for (const r of rows) {
+        const list = r.duties ? r.duties.split(',') : []
+        const has = list.includes(p.dutyId)
+        const want = target?.id === r.id
+        if (has === want) continue
+        const next = want ? [...list, p.dutyId] : list.filter((x) => x !== p.dutyId)
+        upd.run(next.join(','), r.id)
+      }
+      db.exec('COMMIT')
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    }
+    return { ok: true }
+  })
+
   // シフト表の備考（空文字なら削除）
   route('PUT', '/api/notes/:staffId/:weekStart', async (req, _res, p) => {
     requireManager(req)

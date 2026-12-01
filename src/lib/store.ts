@@ -62,6 +62,11 @@ export function useAppData(onError: (msg: string) => void) {
           for (const old of prev) if (!next.some((n) => n.id === old.id)) await api('DELETE', `/shifts/${old.id}`)
           for (const s of next) await api('PUT', `/shifts/${s.id}`, { ...s, staffId, date })
         }),
+      /** 担当の振り分け：複数の (日付, 担当, シフト) をまとめて反映 */
+      assignDuties: (items: { date: string; dutyId: string; shiftId: string | null }[]) =>
+        run(async () => {
+          for (const it of items) await api('PUT', `/duties/${it.date}/${it.dutyId}`, { shiftId: it.shiftId })
+        }),
       setNote: (staffId: string, weekStart: string, note: string) =>
         run(() => api('PUT', `/notes/${staffId}/${weekStart}`, { note })),
       upsertRequest: (req: ShiftRequest) => run(() => api('PUT', `/requests/${req.id}`, req)),
