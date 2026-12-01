@@ -38,6 +38,10 @@ const dayHours = (list: Shift[]) => list.reduce((sum, s) => sum + hoursBetween(s
 
 export function WeekTable({ weekStart, today, data, me }: Props) {
   const [editing, setEditing] = useState<{ staffId: string; date: string } | null>(null)
+  // 担当モード：担当を選んでマスを押すと丸がつく（店長のみ）
+  const [dutyMode, setDutyMode] = useState(false)
+  const [activeDuty, setActiveDuty] = useState(DUTIES[0].id)
+  const [busy, setBusy] = useState(false)
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
   const dayKeys = days.map(toDateKey)
   const weekKey = dayKeys[0]
@@ -70,6 +74,21 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
     if (next !== null) data.setNote(s.id, weekKey, next)
   }
 
+  /** 担当モードでシフトを押したとき：丸をつける／外す（同じ日の同じ担当は1人だけ） */
+  const toggleDuty = async (sh: Shift) => {
+    if (busy) return
+    setBusy(true)
+    const has = sh.duties.includes(activeDuty)
+    await data.assignDuties([{ date: sh.date, dutyId: activeDuty, shiftId: has ? null : sh.id }])
+    setBusy(false)
+  }
+  const unassignedOn = (date: string) => {
+    const list = weekShifts.filter((x) => x.date === date)
+    if (!list.length) return []
+    return DUTIES.filter((d) => !list.some((x) => x.duties.includes(d.id)))
+  }
+  const active = dutyById.get(activeDuty)!
+
   const renderRow = (s: Staff) => {
     const weekTotal = dayHours(weekShifts.filter((x) => x.staffId === s.id))
     const note = noteOf(s.id)
@@ -83,6 +102,21 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
           const req = canEdit && list.length === 0 ? findReq(s.id, key) : undefined
           return (
             <td key={key} className={`slot ${key === today ? 'today' : ''}`}>
+              {dutyMode ? (
+                <div className="slot-btn duty-slot">
+                  {list.map((sh) => (
+                    <button
+                      key={sh.id}
+                      className={`slot-line duty-pick ${sh.duties.includes(activeDuty) ? 'picked' : ''}`}
+                      onClick={() => toggleDuty(sh)}
+                      aria-label={`${s.name} ${key} ${formatRange(sh.start, sh.end)} に${active.label}`}
+                      aria-pressed={sh.duties.includes(activeDuty)}
+                    >
+                      <ShiftText shift={sh} />
+                    </button>
+                  ))}
+                </div>
+              ) : (
               <button
                 className="slot-btn"
                 disabled={!canEditRow(s.id)}
@@ -104,6 +138,7 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
                   </span>
                 )}
               </button>
+              )}
             </td>
           )
         })}
@@ -135,7 +170,40 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
           <>この週は<strong>未確定</strong>です。<strong>自分の行</strong>のマスを押すと時間を変更できます。</>
         )}
       </div>
-      <div className="sheet">
+      {canEdit && (
+        <div className={`duty-bar no-print ${dutyMode ? 'on' : ''}`} style={{ '--duty': active.color } as React.CSSProperties}>
+          {!dutyMode ? (
+            <button className="secondary duty-mode-btn" onClick={() => setDutyMode(true)}>
+              <span className="legend-ring" style={{ borderColor: DUTIES[0].color }} /> 担当を振り分ける
+            </button>
+          ) : (
+            <>
+              <span className="duty-bar-label">担当を選んで、人のマスを押すと丸がつきます（もう一度押すと外れます）</span>
+              <div className="duty-palette" role="radiogroup" aria-label="振り分ける担当">
+                {DUTIES.map((d) => {
+                  const left = dayKeys.filter((k) => unassignedOn(k).some((u) => u.id === d.id)).length
+                  return (
+                    <button
+                      key={d.id}
+                      role="radio"
+                      aria-checked={activeDuty === d.id}
+                      className={`duty-toggle ${activeDuty === d.id ? 'on' : ''}`}
+                      style={{ '--duty': d.color } as React.CSSProperties}
+                      onClick={() => setActiveDuty(d.id)}
+                    >
+                      <span className="duty-ring" />
+                      {d.label}
+                      {left > 0 && <span className="left-count">残り{left}日</span>}
+                    </button>
+                  )
+                })}
+              </div>
+              <button onClick={() => setDutyMode(false)}>終了</button>
+            </>
+          )}
+        </div>
+      )}
+      <div className={`sheet ${dutyMode ? 'duty-mode' : ''}`} style={dutyMode ? ({ '--duty': active.color } as React.CSSProperties) : undefined}>
         <div className="sheet-title">シ フ ト 表</div>
         <div className="sheet-meta">
           <span>{weekStart.getFullYear()}年</span>
@@ -163,6 +231,13 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
                   <th key={dayKeys[i]} className={`${dayKeys[i] === today ? 'today' : ''} wd-${d.getDay()}`}>
                     {d.getMonth() + 1}/{d.getDate()}
                     <br />({WEEKDAYS[d.getDay()]})
+                    {dutyMode && (
+                      <div className="unassigned no-print" title="まだ決まっていない担当">
+                        {unassignedOn(dayKeys[i]).map((u) => (
+                          <span key={u.id} className="legend-ring" style={{ borderColor: u.color }} />
+                        ))}
+                      </div>
+                    )}
                   </th>
                 ))}
                 <th>備 考</th>

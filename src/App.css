@@ -556,6 +556,116 @@ button.link.danger {
   font-weight: 600;
 }
 
+/* ---------- 担当モード（シフト表の上） ---------- */
+.duty-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.duty-bar.on {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 2px solid var(--duty);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+.duty-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.duty-bar-label {
+  font-size: 0.85rem;
+  width: 100%;
+}
+
+.duty-palette {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.duty-palette .duty-toggle {
+  font-size: 0.95rem;
+  padding: 6px 12px;
+}
+
+.duty-palette .duty-toggle.on {
+  background: var(--duty);
+  color: #fff;
+}
+
+.duty-palette .duty-toggle.on .duty-ring {
+  border-color: #fff;
+  background: transparent;
+}
+
+.left-count {
+  font-size: 0.7rem;
+  opacity: 0.85;
+  margin-left: 2px;
+}
+
+.unassigned {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  margin-top: 2px;
+  min-height: 0.9em;
+}
+
+.unassigned .legend-ring {
+  width: 0.7em;
+  height: 0.7em;
+}
+
+.duty-slot {
+  cursor: default;
+}
+
+.duty-pick {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  padding: 4px 2px;
+  cursor: pointer;
+  text-align: center;
+}
+
+.duty-pick + .duty-pick {
+  border-top: 1px dashed var(--ink-line);
+}
+
+.duty-pick:hover .shift-text:not(.circled),
+.duty-pick:focus-visible .shift-text:not(.circled) {
+  box-shadow: 0 0 0 1.5px var(--duty);
+  opacity: 0.7;
+}
+
+.duty-pick:hover,
+.duty-pick:focus-visible {
+  background: var(--hover);
+}
+
+.duty-pick:focus-visible {
+  outline: 2px solid var(--duty);
+  outline-offset: -2px;
+}
+
+/* 担当モード中は、選んでいる担当を持つ人を強調 */
+.sheet.duty-mode .duty-pick.picked {
+  background: color-mix(in srgb, var(--duty) 12%, transparent);
+}
+
 /* ---------- 担当の振り分け ---------- */
 .duty-assign {
   margin-top: 20px;
