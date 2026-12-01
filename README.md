@@ -95,6 +95,7 @@ npm start
 | `DB_FILE` | `data/shift.db` | データベースファイルの場所 |
 | `SECURE_COOKIE` | なし | HTTPS で公開するときは `1` |
 | `TRUST_PROXY` | なし | Caddy / nginx の後ろで動かすときは `1` |
+| `BASE_PATH` | なし | サブパスで公開するとき（例 `kinesis-jp.com/komeda`）は `/komeda` |
 
 ### バックアップ
 
@@ -114,7 +115,7 @@ npm run dev
 
 ## インターネットに公開する
 
-`komeda.ridelink-jp.com` で公開する手順は [deploy/README.md](deploy/README.md) にあります（Caddy で HTTPS 化、systemd で常時起動、毎日のバックアップ）。
+`https://komeda.kinesis-jp.com`（サブドメイン）または `https://kinesis-jp.com/komeda`（サブパス）で公開する手順は [deploy/README.md](deploy/README.md) にあります（Caddy で HTTPS 化、systemd で常時起動、毎日のバックアップ）。
 
 ## 注意
 

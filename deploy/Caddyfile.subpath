@@ -1,0 +1,22 @@
+# Caddy の設定（/etc/caddy/Caddyfile）
+# 【B】サブパスで公開：https://kinesis-jp.com/komeda
+# アプリ側（shift-kanri.service）で BASE_PATH=/komeda を有効にしてください。
+#
+# kinesis-jp.com で他のサイトも動かしている場合は、既存の kinesis-jp.com { ... } の中に
+# 「redir /komeda /komeda/ 308」と「handle /komeda/* { ... }」の2つだけを追加してください。
+kinesis-jp.com {
+	encode gzip
+
+	# /komeda（最後の / なし）→ /komeda/ にそろえる
+	redir /komeda /komeda/ 308
+
+	handle /komeda/* {
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	# ここに kinesis-jp.com の他のページの設定（例：file_server や別のアプリ）
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+	}
+}

@@ -1,6 +1,7 @@
 # Caddy の設定（/etc/caddy/Caddyfile）
+# 【A】サブドメインで公開：https://komeda.kinesis-jp.com
 # HTTPS の証明書（Let's Encrypt）は Caddy が自動で取得・更新します。
-komeda.ridelink-jp.com {
+komeda.kinesis-jp.com {
 	encode gzip
 	reverse_proxy 127.0.0.1:3000
 

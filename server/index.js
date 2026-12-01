@@ -27,6 +27,11 @@ const DIST = join(ROOT, 'dist')
 const COOKIE = 'shift_session'
 // HTTPS で公開する場合は SECURE_COOKIE=1 にする
 const SECURE_COOKIE = process.env.SECURE_COOKIE === '1'
+// サブパスで公開する場合（例 https://kinesis-jp.com/komeda）は BASE_PATH=/komeda にする
+const BASE_PATH = (process.env.BASE_PATH ?? '').replace(/\/+$/, '')
+if (BASE_PATH && !/^\/[A-Za-z0-9._~-]+(\/[A-Za-z0-9._~-]+)*$/.test(BASE_PATH)) {
+  throw new Error('BASE_PATH は /komeda のように / から始めてください')
+}
 // Caddy / nginx などのリバースプロキシの後ろで動かす場合は TRUST_PROXY=1 にする
 // （ログイン失敗の回数制限を、プロキシではなく本当の接続元ごとに数えるため）
 const TRUST_PROXY = process.env.TRUST_PROXY === '1'
@@ -70,7 +75,7 @@ export function createApp(db) {
   }
 
   function sessionCookie(token, maxAge) {
-    return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${SECURE_COOKIE ? '; Secure' : ''}`
+    return `${COOKIE}=${token}; Path=${BASE_PATH || '/'}; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${SECURE_COOKIE ? '; Secure' : ''}`
   }
 
   async function readJson(req) {
@@ -725,6 +730,15 @@ export function createApp(db) {
   // ---- main handler ----
   return async function handler(req, res) {
     const url = new URL(req.url ?? '/', 'http://localhost')
+    // サブパス公開：/komeda/... を /... として扱う（プロキシ側で取り除いてある場合はそのまま）
+    if (BASE_PATH) {
+      if (url.pathname === BASE_PATH) {
+        // 末尾の / がないと画面から見た相対パスがずれるので付け直す
+        res.writeHead(301, { Location: BASE_PATH + '/' + url.search })
+        return res.end()
+      }
+      if (url.pathname.startsWith(BASE_PATH + '/')) url.pathname = url.pathname.slice(BASE_PATH.length)
+    }
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('X-Frame-Options', 'DENY')
     res.setHeader('Referrer-Policy', 'same-origin')
@@ -755,6 +769,6 @@ export function createApp(db) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const db = openDb(DB_FILE)
   createServer(createApp(db)).listen(PORT, HOST, () => {
-    console.log(`シフト管理サーバー起動: http://localhost:${PORT}  (DB: ${DB_FILE})`)
+    console.log(`シフト管理サーバー起動: http://localhost:${PORT}${BASE_PATH}/  (DB: ${DB_FILE})`)
   })
 }

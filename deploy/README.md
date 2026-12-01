@@ -1,6 +1,13 @@
-# komeda.ridelink-jp.com で公開する手順
+# komeda.kinesis-jp.com（または kinesis-jp.com/komeda）で公開する手順
 
-インターネットから `https://komeda.ridelink-jp.com` でシフト管理を開けるようにする手順です。
+インターネットからシフト管理を開けるようにする手順です。公開のしかたは2通りあります。
+
+| | URL | おすすめ度 | 使うファイル |
+| --- | --- | --- | --- |
+| **A. サブドメイン** | `https://komeda.kinesis-jp.com` | ◎ 簡単・他のサイトと混ざらない | `deploy/Caddyfile` |
+| **B. サブパス** | `https://kinesis-jp.com/komeda` | ○ kinesis-jp.com と同じサーバーで動かす場合 | `deploy/Caddyfile.subpath`（nginx なら `deploy/nginx-subpath.conf`）＋ `BASE_PATH=/komeda` |
+
+> **B を選ぶ場合の注意**：`kinesis-jp.com` 本体のサイトが別の場所（レンタルサーバーや Wix・WordPress のサービスなど）にある場合、`/komeda` だけをこのサーバーに回すことは基本的にできません。その場合は **A（サブドメイン）** にしてください。
 自分で管理するサーバー（社内サーバーや VPS）1台で動かします。外部のクラウドサービスは使いません。
 
 ```
@@ -15,21 +22,25 @@
 - Linux サーバー 1台（Ubuntu 22.04 / 24.04 を想定）
   - インターネットから見えるグローバル IP アドレス
   - 80番・443番ポートが外から届くこと（社内に置く場合はルーターのポート転送が必要）
-- `ridelink-jp.com` の DNS を設定できる権限
+- `kinesis-jp.com` の DNS を設定できる権限
 
 ## 1. DNS を設定する
 
-`ridelink-jp.com` を管理している DNS（お名前.com、Cloudflare、ムームードメイン など）で、次のレコードを追加します。
+`kinesis-jp.com` を管理している DNS（お名前.com、Cloudflare、ムームードメイン など）で設定します。
+
+**A. サブドメインの場合**：次のレコードを追加します。
 
 | 種類 | 名前 | 値 |
 | --- | --- | --- |
 | A | `komeda` | サーバーのグローバル IP アドレス |
 
-反映されたかは、手元で次を実行して、サーバーの IP が返ってくれば OK です。
-
 ```bash
-nslookup komeda.ridelink-jp.com
+nslookup komeda.kinesis-jp.com
 ```
+
+**B. サブパスの場合**：`kinesis-jp.com` 自体がこのサーバーを向いている必要があります（`nslookup kinesis-jp.com` でサーバーの IP が返ること）。
+
+反映されたかは、上のコマンドでサーバーの IP が返ってくれば OK です。
 
 > Cloudflare を使っている場合は、最初はプロキシ（オレンジの雲）を **オフ（DNS only）** にしてください。Caddy が証明書を取れなくなることがあります。
 
@@ -99,6 +110,8 @@ sudo systemctl status shift-kanri
 
 ## 5. HTTPS で公開する（Caddy）
 
+**A. サブドメイン（komeda.kinesis-jp.com）の場合**
+
 ```bash
 sudo cp /opt/shift_kanri_app/deploy/Caddyfile /etc/caddy/Caddyfile
 ```
@@ -107,7 +120,31 @@ sudo cp /opt/shift_kanri_app/deploy/Caddyfile /etc/caddy/Caddyfile
 sudo systemctl reload caddy
 ```
 
-1〜2分で証明書が取得されます。ブラウザで https://komeda.ridelink-jp.com を開いてください。
+1〜2分で証明書が取得されます。ブラウザで https://komeda.kinesis-jp.com を開いてください。
+
+**B. サブパス（kinesis-jp.com/komeda）の場合**
+
+1. アプリにサブパスを教えます。`/etc/systemd/system/shift-kanri.service` の `#Environment=BASE_PATH=/komeda` の先頭の `#` を消して保存し、再起動します。
+
+```bash
+sudo nano /etc/systemd/system/shift-kanri.service
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl restart shift-kanri
+```
+
+2. Caddy の設定を入れます。**kinesis-jp.com で他のサイトも動かしている場合は、上書きせず**、`deploy/Caddyfile.subpath` の中の `redir` と `handle /komeda/*` の部分だけを既存の設定に追加してください。nginx を使っている場合は `deploy/nginx-subpath.conf` を参考にしてください。
+
+```bash
+sudo cp /opt/shift_kanri_app/deploy/Caddyfile.subpath /etc/caddy/Caddyfile
+```
+
+```bash
+sudo systemctl reload caddy
+```
+
+ブラウザで https://kinesis-jp.com/komeda/ を開いてください（`/komeda` で開いても `/komeda/` に移動します）。
 
 ## 6. すぐに店長アカウントを作る（重要）
 

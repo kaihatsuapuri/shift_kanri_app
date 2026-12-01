@@ -7,7 +7,8 @@ export class ApiError extends Error {
 }
 
 export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api${path}`, {
+  // 相対パス：https://komeda.example.com/ でも https://example.com/komeda/ でも動くように
+  const res = await fetch(`api${path}`, {
     method,
     credentials: 'same-origin',
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },

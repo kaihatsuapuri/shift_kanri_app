@@ -16,6 +16,8 @@ Environment=HOST=127.0.0.1
 Environment=SECURE_COOKIE=1
 Environment=TRUST_PROXY=1
 Environment=DB_FILE=/opt/shift_kanri_app/data/shift.db
+# 【B】kinesis-jp.com/komeda のようにサブパスで公開する場合だけ、次の行の # を外す
+#Environment=BASE_PATH=/komeda
 Restart=always
 RestartSec=3
 
