@@ -5,6 +5,8 @@ export type Staff = {
   color: string
   /** part: アルバイト / employee: 社員（シフト表の下段） */
   kind: 'part' | 'employee'
+  /** ポジションごとのスキル 1〜10（店長にだけ届く） */
+  skills?: Record<string, number>
 }
 
 export type Shift = {

@@ -3,6 +3,7 @@ import type { Shift, Staff } from '../types'
 import { WEEKDAYS, addDays, fmtHours, formatRange, formatRequestTimes, hoursBetween, toDateKey } from '../lib/date'
 import type { AppData } from '../lib/store'
 import { DUTIES } from '../../shared/duties.js'
+import { POSITIONS } from '../../shared/positions.js'
 import { ShiftDialog } from './ShiftDialog'
 
 type Props = {
@@ -96,6 +97,16 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
       <tr key={s.id} className={me?.id === s.id ? 'mine' : ''}>
         <th scope="row" className="name">
           {s.name}
+          {canEdit && s.skills && Object.keys(s.skills).length > 0 && (
+            <div className="skill-mini no-print" title="ポジションのスキル（10段階）">
+              {POSITIONS.filter((p) => s.skills![p.id]).map((p) => (
+                <span key={p.id} style={{ color: p.color }}>
+                  {p.short}
+                  {s.skills![p.id]}
+                </span>
+              ))}
+            </div>
+          )}
         </th>
         {dayKeys.map((key) => {
           const list = shiftsOf(s.id, key)

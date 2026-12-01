@@ -52,6 +52,8 @@ export function useAppData(onError: (msg: string) => void) {
         run(() => api('POST', '/staff', s)),
       updateStaff: (id: string, patch: Partial<Pick<Staff, 'name' | 'kind'>>) =>
         run(() => api('PATCH', `/staff/${id}`, patch)),
+      setSkill: (id: string, position: string, level: number | null) =>
+        run(() => api('PUT', `/staff/${id}/skills`, { position, level })),
       moveStaff: (id: string, dir: 'up' | 'down') => run(() => api('POST', `/staff/${id}/move`, { dir })),
       removeStaff: (id: string) => run(() => api('DELETE', `/staff/${id}`)),
       resetStaffPassword: (id: string, password: string) =>

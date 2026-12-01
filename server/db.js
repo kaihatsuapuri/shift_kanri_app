@@ -53,6 +53,14 @@ export function openDb(file) {
       UNIQUE (staff_id, date)
     );
 
+    -- ポジションごとのスキル（1〜10、店長だけが見る・付ける）
+    CREATE TABLE IF NOT EXISTS staff_skills (
+      staff_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      position TEXT NOT NULL,
+      level    INTEGER NOT NULL CHECK (level BETWEEN 1 AND 10),
+      PRIMARY KEY (staff_id, position)
+    );
+
     -- 店長が確定した週（確定後は店長以外は変更できない）
     CREATE TABLE IF NOT EXISTS week_locks (
       week_start TEXT PRIMARY KEY,  -- その週の月曜 YYYY-MM-DD

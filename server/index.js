@@ -5,6 +5,7 @@ import { extname, join, normalize, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { DUTIES } from '../shared/duties.js'
+import { POSITIONS, SKILL_MAX } from '../shared/positions.js'
 import { openDb } from './db.js'
 import {
   clearLoginFailures,
@@ -238,7 +239,17 @@ export function createApp(db) {
       .prepare('SELECT week_start AS weekStart, locked_at AS lockedAt, locked_by AS lockedBy FROM week_locks')
       .all()
       .map((r) => ({ ...r }))
-    return { staff: staffRows(), shifts, requests, notes, locks }
+    // スキルは店長にだけ返す（スタッフ本人や他のスタッフには見せない）
+    let staff = staffRows()
+    if (isManager) {
+      const skills = new Map()
+      for (const r of db.prepare('SELECT staff_id, position, level FROM staff_skills').all()) {
+        if (!skills.has(r.staff_id)) skills.set(r.staff_id, {})
+        skills.get(r.staff_id)[r.position] = r.level
+      }
+      staff = staff.map((s) => ({ ...s, skills: skills.get(s.id) ?? {} }))
+    }
+    return { staff, shifts, requests, notes, locks }
   })
 
   route('POST', '/api/staff', async (req) => {
@@ -294,6 +305,27 @@ export function createApp(db) {
     ;[list[i], list[j]] = [list[j], list[i]]
     const upd = db.prepare('UPDATE users SET sort_order = ? WHERE id = ?')
     list.forEach((s, k) => upd.run(k + 1, s.id))
+    return { ok: true }
+  })
+
+  // ポジションのスキル（1〜10）を設定。level が null なら未設定に戻す
+  const POSITION_IDS = new Set(POSITIONS.map((x) => x.id))
+  route('PUT', '/api/staff/:id/skills', async (req, _res, p) => {
+    requireManager(req)
+    const body = await readJson(req)
+    if (!POSITION_IDS.has(body.position)) throw bad('ポジションの指定が正しくありません')
+    const staff = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'staff'").get(p.id)
+    if (!staff) throw new HttpError(404, 'スタッフが見つかりません')
+    if (body.level === null) {
+      db.prepare('DELETE FROM staff_skills WHERE staff_id = ? AND position = ?').run(p.id, body.position)
+    } else {
+      const level = Number(body.level)
+      if (!Number.isInteger(level) || level < 1 || level > SKILL_MAX) throw bad(`スキルは1〜${SKILL_MAX}で指定してください`)
+      db.prepare(
+        `INSERT INTO staff_skills (staff_id, position, level) VALUES (?, ?, ?)
+         ON CONFLICT(staff_id, position) DO UPDATE SET level = excluded.level`,
+      ).run(p.id, body.position, level)
+    }
     return { ok: true }
   })
 

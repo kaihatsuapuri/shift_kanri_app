@@ -481,6 +481,79 @@ button.link.danger {
   font-size: 0.75rem;
 }
 
+/* ---------- ポジションのスキル ---------- */
+.panel.skills {
+  margin-top: 16px;
+}
+
+.skill-table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 480px;
+}
+
+.skill-table th,
+.skill-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 8px;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.skill-table tbody th,
+.skill-table tfoot th {
+  text-align: left;
+  white-space: nowrap;
+  font-weight: normal;
+}
+
+.skill-table tfoot td,
+.skill-table tfoot th {
+  font-weight: 600;
+  border-bottom: none;
+}
+
+.skill-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: center;
+}
+
+.skill-cell select {
+  width: 4.2em;
+  padding: 4px 6px;
+}
+
+.skill-bar {
+  width: 70px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.skill-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--pos);
+  transition: width 0.2s;
+}
+
+.skill-mini {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  font-size: 0.65rem;
+  font-family: system-ui, sans-serif;
+  letter-spacing: 0;
+  font-weight: 600;
+}
+
+.staff-page + .panel.skills {
+  margin-top: 16px;
+}
+
 /* ---------- 確定・管理者画面 ---------- */
 .lock-banner {
   font-size: 0.85rem;

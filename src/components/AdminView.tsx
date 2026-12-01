@@ -4,6 +4,7 @@ import type { AppData } from '../lib/store'
 import { DutyAssign } from './DutyAssign'
 import { RequestView } from './RequestView'
 import { StaffPanel } from './StaffPanel'
+import { SkillTable } from './SkillTable'
 
 type Sub = 'week' | 'requests' | 'staff'
 
@@ -134,7 +135,12 @@ export function AdminView({ data, today, weekStart, setWeekStart, onOpenSheet }:
         </>
       )}
 
-      {sub === 'staff' && <StaffPanel data={data} />}
+      {sub === 'staff' && (
+        <>
+          <StaffPanel data={data} />
+          <SkillTable data={data} />
+        </>
+      )}
     </section>
   )
 }
