@@ -26,7 +26,7 @@ export const DEFAULT_SETTINGS = {
       label: '昼',
       start: '11:00',
       end: '17:00',
-      peak: true,
+      peak: false,
       weekday: { kitchen: 2, drink: 1, hall: 2, back: 1 },
       busy: { kitchen: 2, drink: 2, hall: 3, back: 1 },
     },
@@ -39,6 +39,12 @@ export const DEFAULT_SETTINGS = {
       weekday: { kitchen: 1, drink: 1, hall: 1, back: 1 },
       busy: { kitchen: 2, drink: 1, hall: 2, back: 1 },
     },
+  ],
+  // ピーク時間帯：この時間だけ必要人数を上乗せし、評価の高い人を優先する
+  // days: all（毎日）/ weekday（平日だけ）/ busy（土日祝だけ）
+  peaks: [
+    { id: 'morning-peak', label: 'モーニング', start: '07:30', end: '10:00', days: 'all', extra: { kitchen: 0, drink: 1, hall: 1, back: 0 } },
+    { id: 'lunch-peak', label: 'ランチ', start: '11:30', end: '13:30', days: 'all', extra: { kitchen: 1, drink: 1, hall: 1, back: 0 } },
   ],
   minSkill: 5, // このスキル以上なら、そのポジションを一人で任せられる（一人前）
   veteranSkill: 8, // このスキル以上はベテラン
@@ -72,16 +78,31 @@ export function normalizeSettings(s) {
     weekday: Object.fromEntries(POSITIONS.map((p) => [p.id, Number(b.weekday?.[p.id] ?? 0)])),
     busy: Object.fromEntries(POSITIONS.map((p) => [p.id, Number(b.busy?.[p.id] ?? 0)])),
   }))
+  out.peaks = (Array.isArray(s?.peaks) ? s.peaks : d.peaks).map((pk, i) => ({
+    id: pk.id ?? `peak${i}`,
+    label: pk.label ?? 'ピーク',
+    start: pk.start,
+    end: pk.end,
+    days: ['all', 'weekday', 'busy'].includes(pk.days) ? pk.days : 'all',
+    extra: Object.fromEntries(POSITIONS.map((p) => [p.id, Number(pk.extra?.[p.id] ?? 0)])),
+  }))
   return out
 }
 
+const peakActive = (pk, busy) => pk.days === 'all' || (pk.days === 'busy' ? busy : !busy)
+
 /** 1日の枠（30分刻み）ごとの必要人数・ピークかどうか・時間帯 */
 function needGrid(settings, date) {
+  return needGridFor(settings, isBusyDay(date))
+}
+
+/** 平日（busy=false）／土日祝（busy=true）の必要人数（30分刻み） */
+function needGridFor(settings, busy) {
   const open = toMin(settings.open)
   const n = Math.max(0, Math.ceil((toMin(settings.close) - open) / SLOT))
-  const busy = isBusyDay(date)
   const need = Object.fromEntries(POSITIONS.map((p) => [p.id, new Array(n).fill(0)]))
   const peak = new Array(n).fill(false)
+  const inPeak = new Array(n).fill(false) // ピーク時間帯（設定のピーク）の中か
   const band = new Array(n).fill(null)
   for (const b of settings.bands) {
     const counts = busy ? b.busy : b.weekday
@@ -94,7 +115,34 @@ function needGrid(settings, date) {
       }
     }
   }
-  return { need, n, open, peak, band, busy }
+  // ピーク時間帯の上乗せ
+  for (const pk of settings.peaks ?? []) {
+    if (!peakActive(pk, busy)) continue
+    for (let i = 0; i < n; i++) {
+      const t = open + i * SLOT
+      if (t >= toMin(pk.start) && t < toMin(pk.end)) {
+        for (const p of POSITIONS) need[p.id][i] += pk.extra[p.id] ?? 0
+        peak[i] = true
+        inPeak[i] = true
+        band[i] = `${pk.label}ピーク`
+      }
+    }
+  }
+  return { need, n, open, peak, inPeak, band, busy }
+}
+
+/** 設定画面のグラフ用：時刻ごとの必要人数 */
+export function needTimeline(rawSettings, busy) {
+  const settings = normalizeSettings(rawSettings)
+  const g = needGridFor(settings, busy)
+  return {
+    times: Array.from({ length: g.n }, (_, i) => fromMin(g.open + i * SLOT)),
+    need: g.need,
+    peak: g.peak,
+    peaks: settings.peaks
+      .filter((pk) => peakActive(pk, busy))
+      .map((pk) => ({ label: pk.label, a: slotRange(pk.start, pk.end, g.open, g.n)[0], b: slotRange(pk.start, pk.end, g.open, g.n)[1] })),
+  }
 }
 
 const slotRange = (start, end, open, n) => {
@@ -165,22 +213,49 @@ export function dayCoverage(date, dayShifts, staffById, rawSettings) {
   const settings = normalizeSettings(rawSettings)
   const grid = needGrid(settings, date)
   const { have, anyVet, roles } = countGrid(dayShifts, staffById, settings, grid)
-  const bands = settings.bands.map((b) => {
-    const [a, z] = slotRange(b.start, b.end, grid.open, grid.n)
-    const row = { id: b.id, label: b.label, peak: b.peak, need: {}, have: {}, max: {}, veteran: 0 }
+  // 行：時間帯（朝・昼・夜）＋ ピーク時間帯
+  const rowsDef = [
+    ...settings.bands.map((b) => ({ id: b.id, label: b.label, start: b.start, end: b.end, peak: b.peak, isPeak: false, active: true })),
+    ...settings.peaks.map((pk) => ({
+      id: pk.id,
+      label: `${pk.label}ピーク`,
+      start: pk.start,
+      end: pk.end,
+      peak: true,
+      isPeak: true,
+      active: peakActive(pk, grid.busy),
+    })),
+  ]
+  const bands = rowsDef.map((r) => {
+    const [a, z] = slotRange(r.start, r.end, grid.open, grid.n)
+    // 時間帯の行はピーク以外の時間で比べる（ピークの過不足はピークの行で見る。二重に数えない）
+    let slots = Array.from({ length: Math.max(0, z - a) }, (_, k) => a + k)
+    if (!r.isPeak) {
+      const off = slots.filter((i) => !grid.inPeak[i])
+      if (off.length) slots = off
+    }
+    const row = { id: r.id, label: r.label, start: r.start, end: r.end, peak: r.peak, isPeak: r.isPeak, active: r.active, need: {}, have: {}, max: {}, veteran: 0 }
     for (const p of POSITIONS) {
-      row.need[p.id] = (grid.busy ? b.busy : b.weekday)[p.id] ?? 0
-      let min = Infinity
+      // 一番足りない時点（なければ一番余裕のない時点）で比べる
+      let worst = -Infinity
+      let wNeed = 0
+      let wHave = 0
       let max = 0
-      for (let i = a; i < z; i++) {
-        min = Math.min(min, have[p.id][i])
+      for (const i of slots) {
+        const gap = grid.need[p.id][i] - have[p.id][i]
+        if (gap > worst) {
+          worst = gap
+          wNeed = grid.need[p.id][i]
+          wHave = have[p.id][i]
+        }
         max = Math.max(max, have[p.id][i])
       }
-      row.have[p.id] = min === Infinity ? 0 : min
+      row.need[p.id] = wNeed
+      row.have[p.id] = wHave
       row.max[p.id] = max
     }
     let v = Infinity
-    for (let i = a; i < z; i++) v = Math.min(v, anyVet[i])
+    for (const i of slots) v = Math.min(v, anyVet[i])
     row.veteran = v === Infinity ? 0 : v
     return row
   })
@@ -188,12 +263,13 @@ export function dayCoverage(date, dayShifts, staffById, rawSettings) {
   const overs = []
   const warnings = []
   for (const b of bands) {
+    if (!b.active) continue
     for (const p of POSITIONS) {
       if (b.have[p.id] < b.need[p.id]) shortages.push({ band: b.label, position: p.id, lack: b.need[p.id] - b.have[p.id] })
-      else if (b.have[p.id] > b.need[p.id]) overs.push({ band: b.label, position: p.id, extra: b.have[p.id] - b.need[p.id] })
+      else if (!b.isPeak && b.have[p.id] > b.need[p.id]) overs.push({ band: b.label, position: p.id, extra: b.have[p.id] - b.need[p.id] })
     }
     const total = POSITIONS.reduce((s, p) => s + b.max[p.id], 0)
-    if (total > 0 && b.veteran === 0) warnings.push(`${b.label}${b.peak ? '（ピーク）' : ''}にベテランがいない時間があります`)
+    if (total > 0 && b.veteran === 0) warnings.push(`${b.label}${b.peak && !b.isPeak ? '（ピーク）' : ''}にベテランがいない時間があります`)
   }
   return { busy: grid.busy, bands, shortages, overs, warnings, roles }
 }

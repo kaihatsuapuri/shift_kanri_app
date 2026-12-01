@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { WEEKDAYS, addDays, formatRange, startOfWeek, toDateKey } from '../lib/date'
 import type { AppData, Proposal } from '../lib/store'
-import { POSITIONS, SKILL_MAX } from '../../shared/positions.js'
+import { POSITIONS } from '../../shared/positions.js'
 import { holidayName, isBusyDay } from '../../shared/holidays.js'
-import { DEFAULT_SETTINGS, normalizeSettings, type ProposedShift, type Settings } from '../../shared/scheduler.js'
+import type { ProposedShift } from '../../shared/scheduler.js'
 import { CoverageReport } from './CoverageReport'
 import { FairnessReport } from './FairnessReport'
 
@@ -12,13 +12,14 @@ type Props = {
   weekStart: Date
   setWeekStart: (d: Date | ((d: Date) => Date)) => void
   onOpenSheet: () => void
+  onOpenSettings: () => void
 }
 
 const posById = new Map(POSITIONS.map((p) => [p.id, p]))
 const md = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`
 
 /** 店長用：スキル・希望・必要人数をもとにシフトを自動で提案する */
-export function ProposalView({ data, weekStart, setWeekStart, onOpenSheet }: Props) {
+export function ProposalView({ data, weekStart, setWeekStart, onOpenSheet, onOpenSettings }: Props) {
   const [mode, setMode] = useState<'fill' | 'replace'>('fill')
   const [seed, setSeed] = useState(1)
   const [proposal, setProposal] = useState<(Proposal & { weekKey: string; mode: 'fill' | 'replace' }) | null>(null)
@@ -245,169 +246,13 @@ export function ProposalView({ data, weekStart, setWeekStart, onOpenSheet }: Pro
         </div>
       )}
 
-      <SettingsEditor data={data} />
-    </>
-  )
-}
-
-/** 必要人数などの設定 */
-function SettingsEditor({ data }: { data: AppData }) {
-  const [draft, setDraft] = useState<Settings | null>(null)
-  const s = draft ?? normalizeSettings(data.settings)
-  const set = (patch: Partial<Settings>) => setDraft({ ...s, ...patch })
-  const setBand = (i: number, patch: Partial<Settings['bands'][number]>) =>
-    set({ bands: s.bands.map((b, k) => (k === i ? { ...b, ...patch } : b)) })
-  const setCount = (i: number, which: 'weekday' | 'busy', pos: string, v: string) =>
-    setBand(i, { [which]: { ...s.bands[i][which], [pos]: Math.max(0, Number(v) || 0) } })
-
-  const save = async () => {
-    if (await data.saveSettings(s)) {
-      setDraft(null)
-      alert('設定を保存しました')
-    }
-  }
-
-  return (
-    <details className="settings">
-      <summary>必要人数などの設定（時間帯・平日／土日祝の人数・スキルの基準）</summary>
-      <div className="row">
-        <label>
-          開店
-          <input type="time" value={s.open} onChange={(e) => set({ open: e.target.value })} />
-        </label>
-        <label>
-          閉店
-          <input type="time" value={s.close} onChange={(e) => set({ close: e.target.value })} />
-        </label>
-        <label>
-          一人前（以上）
-          <select value={s.minSkill} onChange={(e) => set({ minSkill: Number(e.target.value) })}>
-            {Array.from({ length: SKILL_MAX }, (_, i) => i + 1).map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          ベテラン（以上）
-          <select value={s.veteranSkill} onChange={(e) => set({ veteranSkill: Number(e.target.value) })}>
-            {Array.from({ length: SKILL_MAX }, (_, i) => i + 1).map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          新人でも入れる（以上）
-          <select value={s.traineeMinSkill} onChange={(e) => set({ traineeMinSkill: Number(e.target.value) })}>
-            {Array.from({ length: SKILL_MAX }, (_, i) => i + 1).map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          週の上限（時間）
-          <input type="number" min={1} max={80} value={s.maxWeeklyHours} onChange={(e) => set({ maxWeeklyHours: Number(e.target.value) })} />
-        </label>
-        <label>
-          1回の最短（時間）
-          <input type="number" min={1} max={12} step={0.5} value={s.minShiftHours} onChange={(e) => set({ minShiftHours: Number(e.target.value) })} />
-        </label>
-        <label>
-          1回の最長（時間）
-          <input type="number" min={1} max={16} step={0.5} value={s.maxShiftHours} onChange={(e) => set({ maxShiftHours: Number(e.target.value) })} />
-        </label>
-      </div>
-      <label className="check">
-        <input type="checkbox" checked={s.includeNoRequest} onChange={(e) => set({ includeNoRequest: e.target.checked })} />
-        シフト希望を出していないアルバイトも候補にする（社員は希望がなくても候補になります）
-      </label>
-
-      <div className="table-wrap">
-        <table className="need-table">
-          <thead>
-            <tr>
-              <th rowSpan={2}>時間帯</th>
-              <th rowSpan={2}>時間</th>
-              <th rowSpan={2}>ピーク</th>
-              <th colSpan={POSITIONS.length}>平日の必要人数</th>
-              <th colSpan={POSITIONS.length} className="busy-col">
-                土日祝の必要人数
-              </th>
-            </tr>
-            <tr>
-              {POSITIONS.map((p) => (
-                <th key={'w' + p.id} style={{ color: p.color }}>
-                  {p.short}
-                </th>
-              ))}
-              {POSITIONS.map((p) => (
-                <th key={'b' + p.id} style={{ color: p.color }} className="busy-col">
-                  {p.short}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {s.bands.map((b, i) => (
-              <tr key={b.id}>
-                <td>
-                  <input className="w-label" value={b.label} onChange={(e) => setBand(i, { label: e.target.value })} aria-label="時間帯の名前" />
-                </td>
-                <td className="nowrap">
-                  <input type="time" value={b.start} onChange={(e) => setBand(i, { start: e.target.value })} aria-label={`${b.label}の開始`} />
-                  〜
-                  <input type="time" value={b.end} onChange={(e) => setBand(i, { end: e.target.value })} aria-label={`${b.label}の終了`} />
-                </td>
-                <td>
-                  <input
-                    type="checkbox"
-                    checked={b.peak}
-                    onChange={(e) => setBand(i, { peak: e.target.checked })}
-                    aria-label={`${b.label}はピーク`}
-                  />
-                </td>
-                {(['weekday', 'busy'] as const).map((w) =>
-                  POSITIONS.map((p) => (
-                    <td key={w + p.id} className={w === 'busy' ? 'busy-col' : ''}>
-                      <input
-                        type="number"
-                        min={0}
-                        max={20}
-                        className="w-num"
-                        value={b[w][p.id] ?? 0}
-                        onChange={(e) => setCount(i, w, p.id, e.target.value)}
-                        aria-label={`${b.label} ${w === 'busy' ? '土日祝' : '平日'} ${p.label}`}
-                      />
-                    </td>
-                  )),
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="muted small">
-        キ=キッチン ド=ドリンク ホ=ホール 裏=裏（在庫管理）。祝日（振替休日を含む）は自動で「土日祝」の人数になります。
+      <p className="muted small" style={{ marginTop: 20 }}>
+        人数・ピーク時間帯・AIの基準は{' '}
+        <button className="link" onClick={onOpenSettings}>
+          「人数・ピーク設定」
+        </button>
+        で変えられます。
       </p>
-      <div className="row">
-        <button onClick={save} disabled={!draft}>
-          設定を保存
-        </button>
-        {draft && (
-          <button className="secondary" onClick={() => setDraft(null)}>
-            元に戻す
-          </button>
-        )}
-        <span className="grow" />
-        <button className="link" onClick={() => setDraft(normalizeSettings(DEFAULT_SETTINGS))}>
-          初期設定に戻す
-        </button>
-      </div>
-    </details>
+    </>
   )
 }

@@ -531,6 +531,11 @@ export function createApp(db) {
     return n
   }
 
+  const toMinutes = (t) => {
+    const [h, m] = t.split(':').map(Number)
+    return h * 60 + m
+  }
+
   route('PUT', '/api/settings', async (req) => {
     requireManager(req)
     const body = await readJson(req)
@@ -555,7 +560,22 @@ export function createApp(db) {
         weekday: Object.fromEntries(POSITIONS.map((p) => [p.id, num(b.weekday?.[p.id] ?? 0, 0, 20, '必要人数')])),
         busy: Object.fromEntries(POSITIONS.map((p) => [p.id, num(b.busy?.[p.id] ?? 0, 0, 20, '必要人数')])),
       })),
+      peaks: (Array.isArray(body.peaks) ? body.peaks : []).slice(0, 10).map((pk, i) => {
+        const start = time(pk.start)
+        const end = time(pk.end)
+        if (toMinutes(end) <= toMinutes(start)) throw bad('ピークの終了は開始より後にしてください')
+        return {
+          id: String(pk.id ?? `peak${i}`).slice(0, 30),
+          label: str(pk.label, 'ピークの名前', 12),
+          start,
+          end,
+          days: ['all', 'weekday', 'busy'].includes(pk.days) ? pk.days : 'all',
+          extra: Object.fromEntries(POSITIONS.map((p) => [p.id, num(pk.extra?.[p.id] ?? 0, 0, 20, 'ピークの追加人数')])),
+        }
+      }),
     }
+    if (toMinutes(clean.close) <= toMinutes(clean.open)) throw bad('閉店は開店より後にしてください')
+    for (const b of clean.bands) if (toMinutes(b.end) <= toMinutes(b.start)) throw bad(`${b.label}の終了は開始より後にしてください`)
     if (clean.minShiftHours > clean.maxShiftHours) throw bad('1回の最短時間が最長時間より長くなっています')
     if (clean.traineeMinSkill > clean.minSkill) throw bad('新人として入れるスキルは、一人前のスキル以下にしてください')
     if (clean.veteranSkill < clean.minSkill) throw bad('ベテランのスキルは、一人前のスキル以上にしてください')

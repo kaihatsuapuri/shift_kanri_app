@@ -1,9 +1,11 @@
 export type Counts = Record<string, number>
 export type Band = { id: string; label: string; start: string; end: string; peak: boolean; weekday: Counts; busy: Counts }
+export type Peak = { id: string; label: string; start: string; end: string; days: 'all' | 'weekday' | 'busy'; extra: Counts }
 export type Settings = {
   open: string
   close: string
   bands: Band[]
+  peaks: Peak[]
   minSkill: number
   veteranSkill: number
   traineeMinSkill: number
@@ -15,7 +17,11 @@ export type Settings = {
 export type BandCoverage = {
   id: string
   label: string
+  start: string
+  end: string
   peak: boolean
+  isPeak: boolean
+  active: boolean
   need: Counts
   have: Counts
   max: Counts
@@ -73,3 +79,7 @@ export declare function analyzeFairness(o: {
   requests: RequestLike[]
   settings: Partial<Settings> | undefined | null
 }): { rows: FairnessRow[]; avg: { hours: number; busyDays: number; peakHours: number; duties: number } }
+export declare function needTimeline(
+  settings: Partial<Settings> | undefined | null,
+  busy: boolean,
+): { times: string[]; need: Record<string, number[]>; peak: boolean[]; peaks: { label: string; a: number; b: number }[] }

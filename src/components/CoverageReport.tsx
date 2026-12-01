@@ -65,8 +65,11 @@ export function CoverageReport({ dayKeys, coverage }: Props) {
                 <tr key={b.id + p.id} className={pi === 0 ? 'band-start' : ''}>
                   {pi === 0 && (
                     <th rowSpan={POSITIONS.length} className="band-name">
-                      {b.label}
+                      {b.isPeak ? b.label.replace(/ピーク$/, '') : b.label}
                       {b.peak && <div className="peak-tag">ピーク</div>}
+                      <div className="band-time">
+                        {b.start}〜{b.end}
+                      </div>
                     </th>
                   )}
                   <th className="pos-name" style={{ color: p.color }}>
@@ -74,6 +77,12 @@ export function CoverageReport({ dayKeys, coverage }: Props) {
                   </th>
                   {dayKeys.map((k) => {
                     const row = coverage[k].bands[bi]
+                    if (!row.active)
+                      return (
+                        <td key={k} className="c-none" title="この日はこのピークの対象外">
+                          対象外
+                        </td>
+                      )
                     const need = row.need[p.id]
                     const have = row.have[p.id]
                     const cls = have < need ? 'c-short' : have > need ? 'c-over' : need ? 'c-ok' : 'c-none'
@@ -101,7 +110,7 @@ export function CoverageReport({ dayKeys, coverage }: Props) {
         「配置/必要」。<span className="legend-chip c-short">不足</span>
         <span className="legend-chip c-ok">ちょうど</span>
         <span className="legend-chip c-over">過剰</span>
-        配置人数は、その時間帯の中で一番手薄な時点の人数です。
+        一番足りない時点（足りていれば一番余裕のない時点）の人数です。朝・昼・夜の行はピーク以外の時間、ピークの行はピークの時間で比べます。
       </p>
       {warnings.length > 0 && (
         <ul className="warn-list">
