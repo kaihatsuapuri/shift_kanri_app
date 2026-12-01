@@ -25,6 +25,18 @@ const DIST = join(ROOT, 'dist')
 const COOKIE = 'shift_session'
 // HTTPS で公開する場合は SECURE_COOKIE=1 にする
 const SECURE_COOKIE = process.env.SECURE_COOKIE === '1'
+// Caddy / nginx などのリバースプロキシの後ろで動かす場合は TRUST_PROXY=1 にする
+// （ログイン失敗の回数制限を、プロキシではなく本当の接続元ごとに数えるため）
+const TRUST_PROXY = process.env.TRUST_PROXY === '1'
+
+function clientIp(req) {
+  if (TRUST_PROXY) {
+    // プロキシが末尾に付け足した値（＝プロキシから見た接続元）を使う。先頭側は偽装できるので使わない
+    const xff = String(req.headers['x-forwarded-for'] ?? '').split(',').map((v) => v.trim()).filter(Boolean)
+    if (xff.length) return xff[xff.length - 1]
+  }
+  return req.socket.remoteAddress ?? ''
+}
 
 const COLORS = ['#4f8cff', '#ff7a59', '#2bb673', '#b56cff', '#f5b700', '#ff5c8a', '#14b8c4']
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -162,7 +174,7 @@ export function createApp(db) {
   })
 
   route('POST', '/api/login', async (req, res) => {
-    const ip = req.socket.remoteAddress ?? ''
+    const ip = clientIp(req)
     if (loginBlocked(ip)) throw new HttpError(429, 'ログイン失敗が多すぎます。しばらくしてから試してください')
     const body = await readJson(req)
     const row = db

@@ -1,0 +1,30 @@
+# systemd の設定（/etc/systemd/system/shift-kanri.service）
+# サーバー起動時に自動で立ち上がり、落ちても自動で再起動します。
+[Unit]
+Description=Shift kanri app
+After=network.target
+
+[Service]
+Type=simple
+User=shift
+WorkingDirectory=/opt/shift_kanri_app
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning server/index.js
+Environment=NODE_ENV=production
+Environment=PORT=3000
+# Caddy からだけ受け付ける（外から直接 3000 番には入れない）
+Environment=HOST=127.0.0.1
+Environment=SECURE_COOKIE=1
+Environment=TRUST_PROXY=1
+Environment=DB_FILE=/opt/shift_kanri_app/data/shift.db
+Restart=always
+RestartSec=3
+
+# 安全のための制限
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/shift_kanri_app/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
