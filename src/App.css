@@ -411,6 +411,11 @@ button.link.danger {
   font-family: system-ui, sans-serif;
 }
 
+.req-hint-line {
+  display: block;
+  white-space: nowrap;
+}
+
 .req-hint.ok {
   color: #1a7f45;
 }
@@ -563,6 +568,28 @@ button.link.danger {
 
 .seg {
   margin-bottom: 4px;
+}
+
+.req-range {
+  margin-top: 12px;
+}
+
+.req-range.second {
+  border-top: 1px dashed var(--border);
+  padding-top: 8px;
+}
+
+.req-range-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.add-split {
+  margin-top: 8px;
 }
 
 /* ---------- 月表示・希望カレンダー ---------- */

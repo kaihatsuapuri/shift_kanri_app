@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Shift, ShiftRequest, Staff } from '../types'
-import { formatDateJa, formatRange, parseRange } from '../lib/date'
+import { formatDateJa, formatRange, formatRequestTimes, parseRange } from '../lib/date'
 import { DUTIES } from '../../shared/duties.js'
 
 type Props = {
@@ -18,17 +18,23 @@ const MAX_PER_DAY = 2
 
 /** 1人1日のシフト（最大2回）をまとめて編集 */
 export function ShiftDialog({ staff, date, shifts, request, onSave, onClose }: Props) {
+  // 新規作成時は、本人の希望（午前＋午後の2回分も）を初期値にする
+  const fromRequest: Row[] =
+    request?.kind === 'available'
+      ? [
+          [request.start, request.end],
+          [request.start2, request.end2],
+        ]
+          .filter((t): t is [string, string] => Boolean(t[0] && t[1]))
+          .map(([st, en]) => ({ id: crypto.randomUUID(), text: formatRange(st, en), duties: [] }))
+      : []
   const initial: Row[] = shifts.length
     ? [...shifts]
         .sort((a, b) => a.start.localeCompare(b.start))
         .map((s) => ({ id: s.id, text: formatRange(s.start, s.end), duties: s.duties }))
-    : [
-        {
-          id: crypto.randomUUID(),
-          text: request?.kind === 'available' && request.start && request.end ? formatRange(request.start, request.end) : '',
-          duties: [],
-        },
-      ]
+    : fromRequest.length
+      ? fromRequest
+      : [{ id: crypto.randomUUID(), text: '', duties: [] }]
   const [rows, setRows] = useState<Row[]>(initial)
   const [error, setError] = useState('')
 
@@ -67,9 +73,7 @@ export function ShiftDialog({ staff, date, shifts, request, onSave, onClose }: P
         {request && (
           <p className={`req-info ${request.kind === 'available' ? 'ok' : 'ng'}`}>
             本人の希望：
-            {request.kind === 'available' && request.start && request.end
-              ? `○ ${formatRange(request.start, request.end)}`
-              : '× 出勤できない'}
+            {request.kind === 'available' ? `○ ${formatRequestTimes(request)}` : '× 出勤できない'}
             {request.note && `（${request.note}）`}
           </p>
         )}

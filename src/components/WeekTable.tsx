@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Shift, Staff } from '../types'
-import { WEEKDAYS, addDays, fmtHours, formatRange, hoursBetween, toDateKey } from '../lib/date'
+import { WEEKDAYS, addDays, fmtHours, formatRange, formatRequestTimes, hoursBetween, toDateKey } from '../lib/date'
 import type { AppData } from '../lib/store'
 import { DUTIES } from '../../shared/duties.js'
 import { ShiftDialog } from './ShiftDialog'
@@ -92,7 +92,11 @@ export function WeekTable({ weekStart, today, data, me }: Props) {
                 ))}
                 {req && (
                   <span className={`req-hint no-print ${req.kind === 'available' ? 'ok' : 'ng'}`}>
-                    {req.kind === 'available' && req.start && req.end ? `希望 ${formatRange(req.start, req.end)}` : '× 不可'}
+                    {req.kind === 'available'
+                      ? formatRequestTimes(req)
+                          .split(' / ')
+                          .map((t, i) => <span key={i} className="req-hint-line">{i === 0 ? `希望 ${t}` : t}</span>)
+                      : '× 不可'}
                   </span>
                 )}
               </button>

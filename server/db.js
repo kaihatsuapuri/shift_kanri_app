@@ -46,6 +46,9 @@ export function openDb(file) {
       kind       TEXT NOT NULL CHECK (kind IN ('available', 'unavailable')),
       start_time TEXT,
       end_time   TEXT,
+      -- 午前＋午後など、1日2回入りたいときの2回目
+      start_time2 TEXT,
+      end_time2   TEXT,
       note       TEXT,
       UNIQUE (staff_id, date)
     );
@@ -58,5 +61,10 @@ export function openDb(file) {
       PRIMARY KEY (staff_id, week_start)
     );
   `)
+  // 古いDBに列がなければ追加
+  const cols = db.prepare('PRAGMA table_info(requests)').all().map((c) => c.name)
+  if (!cols.includes('start_time2')) {
+    db.exec('ALTER TABLE requests ADD COLUMN start_time2 TEXT; ALTER TABLE requests ADD COLUMN end_time2 TEXT;')
+  }
   return db
 }

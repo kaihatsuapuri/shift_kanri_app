@@ -109,3 +109,11 @@ export function parseRange(raw: string): { start: string; end: string } | null {
   if (!start || !end || start === end) return null
   return { start, end }
 }
+
+/** 希望の時間表示："6.5-9 / 17-21.5" */
+export function formatRequestTimes(r: { start?: string; end?: string; start2?: string; end2?: string }): string {
+  const list: string[] = []
+  if (r.start && r.end) list.push(formatRange(r.start, r.end))
+  if (r.start2 && r.end2) list.push(formatRange(r.start2, r.end2))
+  return list.join(' / ')
+}

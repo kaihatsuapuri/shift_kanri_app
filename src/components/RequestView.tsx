@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ShiftRequest, Staff } from '../types'
-import { WEEKDAYS, formatRange, monthGridDays, toDateKey } from '../lib/date'
+import { WEEKDAYS, formatRequestTimes, monthGridDays, toDateKey } from '../lib/date'
 import type { AppData } from '../lib/store'
 import { RequestDialog } from './RequestDialog'
 
@@ -13,7 +13,7 @@ type Props = {
 }
 
 function requestLabel(r: ShiftRequest) {
-  return r.kind === 'available' && r.start && r.end ? `○ ${formatRange(r.start, r.end)}` : '× 不可'
+  return r.kind === 'available' ? `○ ${formatRequestTimes(r)}` : '× 不可'
 }
 
 /** スタッフ：自分の希望をカレンダーで入力 / 店長：全員の希望を一覧 */

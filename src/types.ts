@@ -32,6 +32,9 @@ export type ShiftRequest = {
   kind: 'available' | 'unavailable'
   start?: string // kind === 'available' のときの希望時間
   end?: string
+  /** 午前＋午後など、2回に分けて入りたいときの2回目 */
+  start2?: string
+  end2?: string
   note?: string
 }
 

@@ -208,13 +208,14 @@ export function createApp(db) {
       .map((r) => ({ ...r, duties: r.duties ? r.duties.split(',') : [] }))
     const requests = db
       .prepare(
-        `SELECT id, staff_id AS staffId, date, kind, start_time AS start, end_time AS end, note FROM requests
+        `SELECT id, staff_id AS staffId, date, kind, start_time AS start, end_time AS end,
+                start_time2 AS start2, end_time2 AS end2, note FROM requests
           ${isManager ? '' : 'WHERE staff_id = ?'}`,
       )
       .all(...(isManager ? [] : [user.id]))
       .map((r) => {
         const o = { ...r }
-        for (const k of ['start', 'end', 'note']) if (o[k] === null) delete o[k]
+        for (const k of ['start', 'end', 'start2', 'end2', 'note']) if (o[k] === null) delete o[k]
         return o
       })
     const notes = db
@@ -327,15 +328,21 @@ export function createApp(db) {
     const d = date(body.date)
     const start = kind === 'available' ? time(body.start) : null
     const end = kind === 'available' ? time(body.end) : null
+    // 2回目（任意）：午前＋午後のように分けて入りたいとき
+    const hasSecond = kind === 'available' && body.start2 !== undefined && body.start2 !== null && body.start2 !== ''
+    const start2 = hasSecond ? time(body.start2) : null
+    const end2 = hasSecond ? time(body.end2) : null
     const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 200) : null
     db.prepare('DELETE FROM requests WHERE staff_id = ? AND date = ? AND id <> ?').run(user.id, d, p.id)
     const existing = db.prepare('SELECT staff_id FROM requests WHERE id = ?').get(p.id)
     if (existing && existing.staff_id !== user.id) throw new HttpError(403, '他の人の希望は変更できません')
     db.prepare(
-      `INSERT INTO requests (id, staff_id, date, kind, start_time, end_time, note) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO requests (id, staff_id, date, kind, start_time, end_time, start_time2, end_time2, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET date = excluded.date, kind = excluded.kind,
-         start_time = excluded.start_time, end_time = excluded.end_time, note = excluded.note`,
-    ).run(p.id, user.id, d, kind, start, end, note)
+         start_time = excluded.start_time, end_time = excluded.end_time,
+         start_time2 = excluded.start_time2, end_time2 = excluded.end_time2, note = excluded.note`,
+    ).run(p.id, user.id, d, kind, start, end, start2, end2, note)
     return { ok: true }
   })
 
