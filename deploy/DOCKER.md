@@ -265,6 +265,8 @@ cd deploy/docker && docker compose -f compose.caddy.yml up -d
 cd shift_kanri_app && git pull && docker compose build && docker compose up -d
 ```
 
+Discord から動かす場合は、直下の `bot.config.json` を [deploy-bot](https://github.com/kaihatsuapuri/deploy-bot) が読みます（`/shift update`・`/shift backup`・`/shift logs` など）。
+
 ## バックアップ
 
 動かしたままで安全にコピーします（`data/backup/shift-日付.db` ができ、30日より古いものは消えます）。
