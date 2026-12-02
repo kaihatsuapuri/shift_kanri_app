@@ -111,7 +111,7 @@ docker compose up -d
 
 ## パターン1：Traefik を使っている
 
-`docker-compose.yml` の `ports:` の2行を消し、下を `shift` サービスに追加します
+`docker-compose.yml` の `shift` サービスに下を追加します
 （`web` と `websecure`、`letsencrypt` は今の Traefik の設定名に合わせてください）。
 
 ```yaml
@@ -125,11 +125,17 @@ docker compose up -d
       - web
 ```
 
-ファイルの最後の `networks:` のコメント（`#`）も外し、`web` を Traefik が使っているネットワーク名にします。
+さらに `docker-compose.yml` の最後に次を追加し、`web` を Traefik が使っているネットワーク名にします。
+
+```yaml
+networks:
+  web:
+    external: true
+```
 
 ## パターン2：nginx-proxy（＋ acme-companion）を使っている
 
-`ports:` の2行を消し、`environment:` に次を追加して、nginx-proxy と同じネットワークに入れます。
+`environment:` に次を追加して、nginx-proxy と同じネットワークにつなぎます（`docker network connect <nginx-proxyのネットワーク名> shift-kanri`）。
 
 ```yaml
       VIRTUAL_HOST: komeda.kinesis-jp.com
