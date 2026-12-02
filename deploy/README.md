@@ -157,7 +157,7 @@ sudo systemctl reload caddy
 sudo crontab -e
 ```
 
-開いた画面の最後に次の1行を追加します（毎日 3:15 に `backup/` へ保存、30日分を保持）。
+開いた画面の最後に次の1行を追加します（毎日 3:15 に `data/backup/` へ保存、30日分を保持）。
 
 ```
 15 3 * * * /opt/shift_kanri_app/deploy/backup.sh

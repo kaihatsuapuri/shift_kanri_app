@@ -125,16 +125,16 @@ cd shift_kanri_app && git pull && docker compose up -d --build
 
 ## バックアップ
 
-動かしたままで安全にコピーします（`data/backup-日付.db` ができます）。
+動かしたままで安全にコピーします（`data/backup/shift-日付.db` ができ、30日より古いものは消えます）。
 
 ```bash
-docker exec shift-kanri node -e "new (require('node:sqlite').DatabaseSync)('/app/data/shift.db').exec(\"VACUUM INTO '/app/data/backup-$(date +%Y%m%d).db'\")"
+docker exec shift-kanri node scripts/backup.cjs
 ```
 
-毎日自動で取る場合は `sudo crontab -e` に次の1行を追加します（パスは置いた場所に合わせる）。
+毎日自動で取る場合は `sudo crontab -e` に次の1行を追加します。
 
 ```
-15 3 * * * docker exec shift-kanri node -e "new (require('node:sqlite').DatabaseSync)('/app/data/shift.db').exec(\"VACUUM INTO '/app/data/backup-'+new Date().toISOString().slice(0,10)+'.db'\")"
+15 3 * * * docker exec shift-kanri node scripts/backup.cjs
 ```
 
 ## サブパス（kinesis-jp.com/komeda）で公開したい場合
