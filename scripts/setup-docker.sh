@@ -159,6 +159,7 @@ if [ -z "${CF_API_TOKEN:-}" ] && [ -t 0 ]; then
   echo "  しない場合は Enter だけ押してください（設定する内容を表示します）"
   read -r -s -p "API トークン: " CF_API_TOKEN || true
   echo
+  CF_API_TOKEN=$(printf '%s' "$CF_API_TOKEN" | tr -d '\r\n\t "'"'"'')
 fi
 
 if [ -n "${CF_API_TOKEN:-}" ]; then

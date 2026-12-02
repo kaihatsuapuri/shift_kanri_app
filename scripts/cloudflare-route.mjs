@@ -37,6 +37,33 @@ export function mergeIngress(ingress, hostname, service) {
   return list
 }
 
+/**
+ * 貼り付けた API トークンを整える（改行・スペース・引用符・「Bearer 」を取り除く）
+ * 形がおかしいときは、何を貼ったのかを推測して日本語で説明する
+ */
+export function cleanApiToken(raw) {
+  const t = String(raw ?? '')
+    .replace(/^\s*(authorization:\s*)?bearer\s+/i, '')
+    .replace(/[\s"'`]/g, '')
+  if (!t) throw new Error('API トークンが空です')
+  if (/^eyJ/.test(t))
+    throw new Error(
+      '貼られたのは「トンネルのトークン」（eyJ... で始まるもの）のようです。ここには「API トークン」（My Profile → API Tokens で作るもの）を貼ってください',
+    )
+  if (/^[0-9a-f]{37}$/i.test(t))
+    throw new Error('貼られたのは「Global API Key」のようです。権限を絞った「API トークン」（My Profile → API Tokens → Create Token）を作って貼ってください')
+  if (!/^[A-Za-z0-9_-]{30,}$/.test(t))
+    throw new Error(`API トークンの形が正しくありません（${t.length}文字・使えない文字を含む）。コピーし直してください`)
+  return t
+}
+
+const explain = (e) => {
+  const codes = [e.code, ...(e.error_chain ?? []).map((c) => c.code)]
+  if (codes.includes(6003) || codes.includes(6111)) return 'API トークンの形が正しくありません（コピーし直してください）'
+  if (codes.includes(9109) || codes.includes(10000) || codes.includes(1000)) return 'API トークンが無効か、権限が足りません'
+  return ''
+}
+
 async function cf(fetchImpl, method, path, token, body) {
   const res = await fetchImpl(API + path, {
     method,
@@ -45,7 +72,14 @@ async function cf(fetchImpl, method, path, token, body) {
   })
   const j = await res.json().catch(() => ({}))
   if (!res.ok || j.success === false) {
-    const msg = (j.errors ?? []).map((e) => `${e.code}: ${e.message}`).join(' / ') || `HTTP ${res.status}`
+    const msg =
+      (j.errors ?? [])
+        .map((e) => {
+          const chain = (e.error_chain ?? []).map((c) => `${c.code}: ${c.message}`).join(', ')
+          const hint = explain(e)
+          return `${hint ? hint + ' — ' : ''}${e.code}: ${e.message}${chain ? `（${chain}）` : ''}`
+        })
+        .join(' / ') || `HTTP ${res.status}`
     const err = new Error(msg)
     err.status = res.status
     throw err
@@ -53,8 +87,16 @@ async function cf(fetchImpl, method, path, token, body) {
   return j.result
 }
 
-export async function route({ apiToken, tunnelToken, hostname, service, fetchImpl = fetch, log = console.log }) {
+export async function route({ apiToken: rawToken, tunnelToken, hostname, service, fetchImpl = fetch, log = console.log }) {
+  const apiToken = cleanApiToken(rawToken)
   const { accountId, tunnelId } = decodeTunnelToken(tunnelToken)
+
+  // 0. トークンが使えるか最初に確かめる
+  try {
+    await cf(fetchImpl, 'GET', '/user/tokens/verify', apiToken)
+  } catch (e) {
+    throw new Error(`API トークンを確認できませんでした：${e.message}`)
+  }
   const base = `/accounts/${accountId}/cfd_tunnel/${tunnelId}/configurations`
 
   // 1. 先に DNS を確認する（読むだけ）。問題があれば何も変更せずに止める
