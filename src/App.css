@@ -147,6 +147,19 @@ button:disabled {
   opacity: 0.5;
 }
 
+a.btn {
+  display: inline-block;
+  font: inherit;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: #fff;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+a.btn.secondary,
 button.secondary {
   background: transparent;
   color: var(--text);

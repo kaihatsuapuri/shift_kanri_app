@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { DUTIES } from '../shared/duties.js'
 import { POSITIONS, SKILL_MAX } from '../shared/positions.js'
 import { normalizeSettings, proposeWeek } from '../shared/scheduler.js'
+import { monthWorkbook, weekWorkbook } from './exports.js'
 import { openDb } from './db.js'
 import {
   clearLoginFailures,
@@ -749,6 +750,61 @@ export function createApp(db) {
     return { ok: true, count: rows.length }
   })
 
+  // ---- Excel 書き出し ----
+  const sendXlsx = (res, buf, filename) => {
+    res.writeHead(200, {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      // ファイル名は英数字だけにする（日本語名はブラウザによって「download」になってしまうことがあるため）
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Content-Length': buf.length,
+      'Cache-Control': 'no-store',
+    })
+    res.end(buf)
+  }
+  const shiftsBetween = (from, to) =>
+    db
+      .prepare(
+        'SELECT id, staff_id AS staffId, date, start_time AS start, end_time AS end, duties, position FROM shifts WHERE date BETWEEN ? AND ?',
+      )
+      .all(from, to)
+      .map((r) => ({ ...r, duties: r.duties ? r.duties.split(',') : [] }))
+
+  // 週のシフト表（紙と同じ形）。スタッフも見られる
+  route('GET', '/api/export/week.xlsx', (req, res) => {
+    requireUser(req)
+    const q = new URL(req.url, 'http://x').searchParams
+    const ws = date(q.get('weekStart') ?? '')
+    if (weekStartOf(ws) !== ws) throw bad('週の開始日（月曜）を指定してください')
+    const dayKeys = weekDays(ws)
+    const buf = weekWorkbook({
+      dayKeys,
+      staff: staffRows(),
+      shifts: shiftsBetween(dayKeys[0], dayKeys[6]),
+      marks: db.prepare('SELECT staff_id AS staffId, date FROM cell_marks WHERE date BETWEEN ? AND ?').all(dayKeys[0], dayKeys[6]),
+      notes: db.prepare('SELECT staff_id AS staffId, week_start AS weekStart, note FROM week_notes WHERE week_start = ?').all(ws),
+    })
+    sendXlsx(res, buf, `shift_${ws}.xlsx`)
+  })
+
+  // 月の勤務時間（給与計算用）。店長のみ
+  route('GET', '/api/export/month.xlsx', (req, res) => {
+    requireManager(req)
+    const q = new URL(req.url, 'http://x').searchParams
+    const m = /^(\d{4})-(\d{2})$/.exec(q.get('month') ?? '')
+    if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) throw bad('月の指定が正しくありません（例：2026-12）')
+    const year = Number(m[1])
+    const month = Number(m[2])
+    const last = new Date(Date.UTC(year, month, 0)).getUTCDate()
+    const buf = monthWorkbook({
+      year,
+      month,
+      staff: staffRows(),
+      shifts: shiftsBetween(`${m[1]}-${m[2]}-01`, `${m[1]}-${m[2]}-${String(last).padStart(2, '0')}`),
+      withPositions: true,
+    })
+    sendXlsx(res, buf, `kinmu_${year}-${String(month).padStart(2, '0')}.xlsx`)
+  })
+
   // シフト表の備考（空文字なら削除）
   route('PUT', '/api/notes/:staffId/:weekStart', async (req, _res, p) => {
     requireManager(req)
@@ -829,6 +885,7 @@ export function createApp(db) {
       const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]))
       try {
         const result = await r.handler(req, res, params)
+        if (res.headersSent || res.writableEnded) return // ファイルのダウンロードなど、自分で返した場合
         return send(res, 200, result)
       } catch (e) {
         if (e instanceof HttpError) return send(res, e.status, { error: e.message })

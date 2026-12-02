@@ -159,6 +159,13 @@ function Main({ me, onLogout }: { me: Me; onLogout: () => void }) {
                   今週
                 </button>
                 <span className="grow" />
+                <a
+                  className="btn secondary"
+                  href={`api/export/week.xlsx?weekStart=${toDateKey(weekStart)}`}
+                  download
+                >
+                  Excel
+                </a>
                 <button className="secondary" onClick={() => window.print()}>
                   印刷
                 </button>
@@ -183,6 +190,19 @@ function Main({ me, onLogout }: { me: Me; onLogout: () => void }) {
                 <button className="secondary" onClick={() => setMonth((d) => addMonths(d, 1))}>
                   次月 →
                 </button>
+                {isManager && (
+                  <>
+                    <span className="grow" />
+                    <a
+                      className="btn secondary"
+                      href={`api/export/month.xlsx?month=${toDateKey(month).slice(0, 7)}`}
+                      download
+                      title="スタッフごと・日ごとの勤務時間と月の合計（給与計算用）"
+                    >
+                      勤務時間を Excel で
+                    </a>
+                  </>
+                )}
               </div>
               <MonthView
                 month={month}
