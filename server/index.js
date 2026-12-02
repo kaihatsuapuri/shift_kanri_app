@@ -767,7 +767,15 @@ export function createApp(db) {
 
 // 直接実行されたときだけサーバーを起動（テストからは createApp を使う）
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const db = openDb(DB_FILE)
+  let db
+  try {
+    db = openDb(DB_FILE)
+  } catch (e) {
+    console.error(`\nデータベースを開けませんでした: ${DB_FILE}`)
+    console.error('フォルダが存在するか、このユーザーに書き込み権限があるか確認してください。')
+    console.error(`（${e.message}）\n`)
+    process.exit(1)
+  }
   createServer(createApp(db)).listen(PORT, HOST, () => {
     console.log(`シフト管理サーバー起動: http://localhost:${PORT}${BASE_PATH}/  (DB: ${DB_FILE})`)
   })

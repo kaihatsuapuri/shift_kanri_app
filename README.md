@@ -120,10 +120,15 @@ npm run dev
 ### Docker で動かす
 
 ```bash
-docker compose up -d --build
+docker compose build
 ```
 
-すでに別のサービスを Docker で動かしているサーバーで公開する手順は [deploy/DOCKER.md](deploy/DOCKER.md) にあります（Traefik / nginx-proxy / Caddy などのパターン別）。
+```bash
+docker compose up -d
+```
+
+番号や Cloudflare Tunnel は `.env` で設定します（`.env.example` を参照）。
+すでに別のサービスを Docker で動かしているサーバーで公開する手順は [deploy/DOCKER.md](deploy/DOCKER.md) にあります（Cloudflare Tunnel / Traefik / nginx-proxy / Caddy などのパターン別）。
 
 ## 注意
 

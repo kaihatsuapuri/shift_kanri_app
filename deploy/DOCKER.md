@@ -11,6 +11,70 @@ DNS は **`komeda` の A レコード（サーバーの IP）を1つ追加する
 1台のサーバーで複数のサイトを動かすときは、**80番・443番を受ける「リバースプロキシ」が1つだけ**あり、
 それがアクセスされた名前（ホスト名）を見て振り分けます。
 
+## おすすめ：Cloudflare Tunnel で公開する（ポートを開けない・今の設定に触らない）
+
+ドメインを Cloudflare で管理しているなら、この方法がいちばん簡単です。
+サーバーの 80/443 番や既存の Caddy などには一切触らず、好きな番号（例：8081）のまま
+`https://komeda.kinesis-jp.com` で公開できます。HTTPS の証明書も Cloudflare が用意します。
+
+> Cloudflare の DNS（オレンジの雲）だけでは 8081 番には転送できません（使える番号が決まっているため）。Tunnel を使えば番号の制限はありません。
+
+**1. Cloudflare でトンネルを作る**
+
+1. Cloudflare の管理画面 →「Zero Trust」→「Networks」→「Tunnels」→「Create a tunnel」
+2. 種類は「Cloudflared」、名前は `komeda` など
+3. 表示されたインストール用コマンドの中の **長いトークン**（`eyJ...` で始まる文字列）をコピー（※コマンドは実行しなくてOK）
+4. 「Public Hostname」を追加
+   - Subdomain：`komeda`　Domain：`kinesis-jp.com`
+   - Service：Type `HTTP`、URL `shift-kanri:3000`
+
+（DNS の `komeda` レコードは Cloudflare が自動で作ります。自分で A レコードを作っていたら消してください）
+
+**2. サーバーで設定ファイルを作る**
+
+```bash
+git clone https://github.com/kaihatsuapuri/shift_kanri_app.git && cd shift_kanri_app
+```
+
+```bash
+cp .env.example .env
+```
+
+```bash
+nano .env
+```
+
+`.env` を次のようにします（トークンは手順1でコピーしたもの）。
+
+```
+SHIFT_PORT=8081
+COMPOSE_PROFILES=tunnel
+TUNNEL_TOKEN=eyJ...（コピーしたトークン）
+```
+
+**3. 起動する**
+
+```bash
+docker compose build
+```
+
+```bash
+docker compose up -d
+```
+
+```bash
+docker compose ps
+```
+
+`shift-kanri` と `shift-kanri-tunnel` の2つが `Up` になれば完了です。
+Cloudflare の Tunnels 画面でも「HEALTHY」になります。https://komeda.kinesis-jp.com を開いて、**すぐに店長アカウントを作成**してください。
+
+サーバーの中からは `http://127.0.0.1:8081` でも開けます（インターネットからは 8081 番に直接は入れません）。
+
+---
+
+## Tunnel を使わない場合
+
 ## 0. いまの状態を確認する
 
 ```bash
@@ -34,7 +98,11 @@ git clone https://github.com/kaihatsuapuri/shift_kanri_app.git && cd shift_kanri
 ```
 
 ```bash
-docker compose up -d --build
+docker compose build
+```
+
+```bash
+docker compose up -d
 ```
 
 データは `shift_kanri_app/data/` に保存されます（コンテナを作り直しても消えません）。
@@ -97,7 +165,7 @@ docker network create web
 2. **既存のサービス**の compose ファイルで、`ports:` の `80` と `443` を消し、`networks: [web]` を追加して作り直す
    （既存サービスのコンテナ名とポートを控えておく）。
 3. `deploy/docker/Caddyfile` の `existing-app:8080` を「既存のコンテナ名:ポート」に書き換える。
-4. シフト管理の `docker-compose.yml` で `ports:` の2行を消し、`networks:` のコメントを外す → `docker compose up -d`
+4. シフト管理を `web` ネットワークにつなぐ（`docker network connect web shift-kanri`）
 5. Caddy を起動する（証明書は自動で取得されます）
 
 ```bash
@@ -120,7 +188,7 @@ cd deploy/docker && docker compose -f compose.caddy.yml up -d
 ## 更新
 
 ```bash
-cd shift_kanri_app && git pull && docker compose up -d --build
+cd shift_kanri_app && git pull && docker compose build && docker compose up -d
 ```
 
 ## バックアップ

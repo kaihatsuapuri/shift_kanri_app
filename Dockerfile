@@ -21,7 +21,8 @@ COPY shared ./shared
 COPY scripts ./scripts
 COPY package.json ./
 RUN mkdir -p /app/data && chown -R node:node /app/data
-USER node
+# 起動時に data フォルダの持ち主を直してから一般ユーザー（node）で動かす
+ENTRYPOINT ["/app/scripts/docker-entrypoint.sh"]
 VOLUME ["/app/data"]
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

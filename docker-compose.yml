@@ -1,5 +1,7 @@
 # シフト管理を Docker で動かす
-#   docker compose up -d --build
+#   docker compose build
+#   docker compose up -d
+# 設定は同じフォルダの .env に書きます（.env.example をコピーして作る）。
 # データ（データベース）は ./data に保存されます。
 services:
   shift:
@@ -8,21 +10,28 @@ services:
     container_name: shift-kanri
     restart: unless-stopped
     environment:
-      # HTTPS（Caddy / nginx / Traefik など）の後ろで動かす前提の設定
+      # HTTPS（Cloudflare / Caddy など）の後ろで動かす前提の設定
       SECURE_COOKIE: "1"
       TRUST_PROXY: "1"
-      # kinesis-jp.com/komeda のようにサブパスで公開する場合だけ # を外す
-      # BASE_PATH: /komeda
+      # kinesis-jp.com/komeda のようにサブパスで公開する場合は .env に BASE_PATH=/komeda
+      BASE_PATH: ${BASE_PATH:-}
     volumes:
       - ./data:/app/data
-    # このサーバーの中からだけ 3000 番で使えるようにする（インターネットからは直接入れない）
-    # 既存のリバースプロキシ（Caddy / nginx / Traefik）を Docker で動かしている場合は
-    # この ports を消して、下の networks でそのプロキシと同じネットワークに入れてください。
+    # このサーバーの中からだけ使えるようにする（インターネットからは直接入れない）
+    # 番号は .env の SHIFT_PORT（書かなければ 3000）
     ports:
-      - "127.0.0.1:3000:3000"
-#    networks:
-#      - web
-#
-#networks:
-#  web:
-#    external: true   # 既存のプロキシが使っているネットワーク名に合わせる
+      - "127.0.0.1:${SHIFT_PORT:-3000}:3000"
+
+  # Cloudflare Tunnel（.env に COMPOSE_PROFILES=tunnel と TUNNEL_TOKEN を書いたときだけ起動）
+  # Cloudflare の管理画面の「Public Hostname」では、転送先を http://shift-kanri:3000 にする
+  tunnel:
+    image: cloudflare/cloudflared:2024.12.2
+    container_name: shift-kanri-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - shift
+    profiles:
+      - tunnel
