@@ -3,17 +3,16 @@ import { buildXlsx } from './xlsx.js'
 import { DUTIES } from '../shared/duties.js'
 import { POSITIONS } from '../shared/positions.js'
 import { holidayName } from '../shared/holidays.js'
+import { breakMinutes, DEFAULT_BREAKS, netHours, spanMinutes } from '../shared/hours.js'
 
 const WD = ['日', '月', '火', '水', '木', '金', '土']
 const toMin = (t) => {
   const [h, m] = t.split(':').map(Number)
   return h * 60 + m
 }
-const shiftHours = (s) => {
-  let m = toMin(s.end) - toMin(s.start)
-  if (m <= 0) m += 1440
-  return m / 60
-}
+// 合計は実働時間（休憩を引いた時間）。紙のシフト表と同じ
+let BREAKS = DEFAULT_BREAKS
+const shiftHours = (s) => netHours(s, BREAKS)
 const num = (n) => String(Math.round(n * 100) / 100)
 /** "06:30","14:00" → "6.5-14"（紙のシフト表と同じ書き方） */
 const range = (s) => {
@@ -34,7 +33,8 @@ const BLUE = '1F5FBF'
 const base = { border: true, align: 'center', valign: 'center' }
 
 /** 週のシフト表（紙のシフト表と同じ形） */
-export function weekWorkbook({ dayKeys, staff, shifts, marks, notes }) {
+export function weekWorkbook({ dayKeys, staff, shifts, marks, notes, breaks = DEFAULT_BREAKS }) {
+  BREAKS = breaks
   const inWeek = shifts.filter((s) => dayKeys.includes(s.date))
   const parts = staff.filter((s) => s.kind !== 'employee')
   const employees = staff.filter((s) => s.kind === 'employee')
@@ -124,7 +124,8 @@ export function weekWorkbook({ dayKeys, staff, shifts, marks, notes }) {
 }
 
 /** 月の勤務時間（給与計算用）＋ シフト一覧 */
-export function monthWorkbook({ year, month, staff, shifts, withPositions }) {
+export function monthWorkbook({ year, month, staff, shifts, withPositions, breaks = DEFAULT_BREAKS }) {
+  BREAKS = breaks
   const days = new Date(Date.UTC(year, month, 0)).getUTCDate()
   const prefix = `${year}-${String(month).padStart(2, '0')}-`
   const dayKeys = Array.from({ length: days }, (_, i) => prefix + String(i + 1).padStart(2, '0'))
@@ -146,7 +147,7 @@ export function monthWorkbook({ year, month, staff, shifts, withPositions }) {
       const hol = holidayName(k)
       return { v: `${d.getUTCDate()}\n${WD[dow]}`, s: { ...hdr, color: hol || dow === 0 ? RED : dow === 6 ? BLUE : undefined } }
     }),
-    { v: '合計\n(時間)', s: hdr },
+    { v: '合計\n(実働)', s: hdr },
     { v: '出勤\n日数', s: hdr },
   ])
   for (const st of staff) {
@@ -187,7 +188,9 @@ export function monthWorkbook({ year, month, staff, shifts, withPositions }) {
       { v: '区分', s: lh },
       { v: '開始', s: lh },
       { v: '終了', s: lh },
-      { v: '時間', s: lh },
+      { v: '拘束(時間)', s: lh },
+      { v: '休憩(分)', s: lh },
+      { v: '実働(時間)', s: lh },
       ...(withPositions ? [{ v: 'ポジション', s: lh }] : []),
       { v: '担当', s: lh },
     ],
@@ -203,6 +206,8 @@ export function monthWorkbook({ year, month, staff, shifts, withPositions }) {
         { v: kindLabel(st.kind), s: base },
         { v: s.start, s: base },
         { v: s.end, s: base },
+        { v: spanMinutes(s) / 60, s: hNum },
+        { v: breakMinutes(spanMinutes(s), BREAKS), s: hNum },
         { v: shiftHours(s), s: hNum },
         ...(withPositions ? [{ v: posLabel.get(s.position) ?? '', s: base }] : []),
         { v: (s.duties ?? []).map((id) => DUTIES.find((x) => x.id === id)?.label ?? id).join('・'), s: base },
@@ -222,7 +227,7 @@ export function monthWorkbook({ year, month, staff, shifts, withPositions }) {
     {
       name: 'シフト一覧',
       rows: listRows,
-      cols: [12, 7, 9, 12, 10, 7, 7, 7, ...(withPositions ? [11] : []), 16],
+      cols: [12, 7, 9, 12, 10, 7, 7, 9, 8, 9, ...(withPositions ? [11] : []), 16],
       freeze: { rows: 1 },
     },
   ])

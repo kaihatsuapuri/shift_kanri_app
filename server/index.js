@@ -8,6 +8,7 @@ import { DUTIES } from '../shared/duties.js'
 import { POSITIONS, SKILL_MAX } from '../shared/positions.js'
 import { normalizeSettings, proposeWeek } from '../shared/scheduler.js'
 import { monthWorkbook, weekWorkbook } from './exports.js'
+import { parseHistoryCsv } from '../shared/patterns.js'
 import { openDb } from './db.js'
 import {
   clearLoginFailures,
@@ -309,7 +310,7 @@ export function createApp(db) {
       .prepare('SELECT staff_id AS staffId, date FROM cell_marks')
       .all()
       .map((r) => ({ ...r }))
-    return { staff, shifts, requests, notes, locks, marks, ...(isManager ? { settings: loadSettings(), pending: pendingRows(), nextLoginId: nextLoginId() } : {}) }
+    return { staff, shifts, requests, notes, locks, marks, breaks: loadSettings().breaks, ...(isManager ? { settings: loadSettings(), pending: pendingRows(), nextLoginId: nextLoginId() } : {}) }
   })
 
   route('POST', '/api/staff', async (req) => {
@@ -632,6 +633,13 @@ export function createApp(db) {
       maxWeeklyHours: num(body.maxWeeklyHours, 1, 80, '週の上限時間'),
       minShiftHours: num(body.minShiftHours, 1, 12, '1回の最短時間'),
       maxShiftHours: num(body.maxShiftHours, 1, 16, '1回の最長時間'),
+      usePatterns: body.usePatterns === undefined ? true : Boolean(body.usePatterns),
+      patternWeeks: num(body.patternWeeks ?? 12, 1, 52, '学習する期間（週）'),
+      unskilledAsCapable: body.unskilledAsCapable === undefined ? true : Boolean(body.unskilledAsCapable),
+      breaks: (Array.isArray(body.breaks) ? body.breaks : [{ hours: 6, minutes: 30 }]).slice(0, 4).map((b) => ({
+        hours: num(b.hours, 1, 16, '休憩の条件（時間）'),
+        minutes: num(b.minutes, 0, 180, '休憩（分）'),
+      })),
       bands: bands.map((b, i) => ({
         id: String(b.id ?? `b${i}`).slice(0, 20),
         label: str(b.label, '時間帯の名前', 10),
@@ -702,13 +710,19 @@ export function createApp(db) {
       .prepare('SELECT staff_id AS staffId, date FROM cell_marks WHERE date BETWEEN ? AND ?')
       .all(dayKeys[0], dayKeys[6])
       .map((r) => ({ ...r }))
+    // パターンの学習に使う過去のシフト
+    const set = loadSettings()
+    const histFrom = new Date(`${ws}T00:00:00Z`)
+    histFrom.setUTCDate(histFrom.getUTCDate() - 7 * set.patternWeeks)
+    const history = shiftsBetween(histFrom.toISOString().slice(0, 10), ws).filter((x) => x.date < ws)
     const result = proposeWeek({
+      history,
       marks,
       dayKeys,
       staff,
       requests,
       existing,
-      settings: loadSettings(),
+      settings: set,
       mode: body.mode === 'replace' ? 'replace' : 'fill',
       seed: Number.isInteger(body.seed) ? body.seed : 1,
     })
@@ -782,6 +796,7 @@ export function createApp(db) {
       shifts: shiftsBetween(dayKeys[0], dayKeys[6]),
       marks: db.prepare('SELECT staff_id AS staffId, date FROM cell_marks WHERE date BETWEEN ? AND ?').all(dayKeys[0], dayKeys[6]),
       notes: db.prepare('SELECT staff_id AS staffId, week_start AS weekStart, note FROM week_notes WHERE week_start = ?').all(ws),
+      breaks: loadSettings().breaks,
     })
     sendXlsx(res, buf, `shift_${ws}.xlsx`)
   })
@@ -801,8 +816,101 @@ export function createApp(db) {
       staff: staffRows(),
       shifts: shiftsBetween(`${m[1]}-${m[2]}-01`, `${m[1]}-${m[2]}-${String(last).padStart(2, '0')}`),
       withPositions: true,
+      breaks: loadSettings().breaks,
     })
     sendXlsx(res, buf, `kinmu_${year}-${String(month).padStart(2, '0')}.xlsx`)
+  })
+
+  // ---- 過去のシフトの取り込み（CSV） ----
+  const historyPlan = (text) => {
+    if (typeof text !== 'string' || text.length > 2_000_000) throw bad('取り込むデータが大きすぎるか、空です')
+    const { weeks, errors } = parseHistoryCsv(text)
+    if (!weeks.length) throw bad(errors[0] ?? '「週,2026-10-05」の行が見つかりません')
+    const byName = new Map(
+      db
+        .prepare("SELECT id, name, status FROM users WHERE role = 'staff'")
+        .all()
+        .map((r) => [r.name, r]),
+    )
+    const unknown = new Map()
+    for (const w of weeks)
+      for (const r of w.rows) if (!byName.has(r.name) && !unknown.has(r.name)) unknown.set(r.name, r.kind ?? 'part')
+    const summary = weeks.map((w) => ({
+      weekStart: w.weekStart,
+      shifts: w.rows.reduce((n, r) => n + r.shifts.length, 0),
+      existing: db
+        .prepare('SELECT COUNT(*) AS n FROM shifts WHERE date BETWEEN ? AND ?')
+        .get(w.weekStart, weekDays(w.weekStart)[6]).n,
+    }))
+    return { weeks, errors, byName, unknown, summary }
+  }
+
+  // 取り込む前の確認（何も変更しない）
+  route('POST', '/api/history/preview', async (req) => {
+    requireManager(req)
+    const body = await readJson(req)
+    const { errors, unknown, summary } = historyPlan(body.text)
+    return {
+      weeks: summary,
+      unknown: [...unknown.entries()].map(([name, kind]) => ({ name, kind })),
+      errors,
+    }
+  })
+
+  // 取り込む
+  route('POST', '/api/history/import', async (req) => {
+    requireManager(req)
+    const body = await readJson(req)
+    const { weeks, byName, unknown } = historyPlan(body.text)
+    const create = Boolean(body.createMissing)
+    const pw = create && unknown.size ? password(body.password) : null
+    const mode = body.mode === 'replace' ? 'replace' : 'skip'
+    const created = []
+    let inserted = 0
+    let skippedWeeks = 0
+    db.exec('BEGIN')
+    try {
+      if (create) {
+        for (const [name, kind] of unknown) {
+          const id = randomUUID()
+          const number = nextLoginId()
+          const { n: count, mx } = db
+            .prepare("SELECT COUNT(*) AS n, COALESCE(MAX(sort_order), 0) AS mx FROM users WHERE role = 'staff'")
+            .get()
+          db.prepare(
+            `INSERT INTO users (id, login_id, name, role, kind, sort_order, color, password_hash)
+             VALUES (?, ?, ?, 'staff', ?, ?, ?, ?)`,
+          ).run(id, number, name.slice(0, 50), kind, mx + 1, COLORS[count % COLORS.length], hashPassword(pw))
+          byName.set(name, { id, name })
+          created.push({ name, loginId: number })
+        }
+      }
+      const ins = db.prepare(
+        "INSERT INTO shifts (id, staff_id, date, start_time, end_time, duties, position, reason) VALUES (?, ?, ?, ?, ?, '', '', '')",
+      )
+      for (const w of weeks) {
+        const end = weekDays(w.weekStart)[6]
+        const has = db.prepare('SELECT COUNT(*) AS n FROM shifts WHERE date BETWEEN ? AND ?').get(w.weekStart, end).n
+        if (has && mode === 'skip') {
+          skippedWeeks++
+          continue
+        }
+        if (has) db.prepare('DELETE FROM shifts WHERE date BETWEEN ? AND ?').run(w.weekStart, end)
+        for (const r of w.rows) {
+          const st = byName.get(r.name)
+          if (!st) continue
+          for (const sh of r.shifts) {
+            ins.run(randomUUID(), st.id, sh.date, sh.start, sh.end)
+            inserted++
+          }
+        }
+      }
+      db.exec('COMMIT')
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    }
+    return { inserted, created, skippedWeeks, notImported: create ? [] : [...unknown.keys()] }
   })
 
   // シフト表の備考（空文字なら削除）

@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import type { Shift, Staff } from '../types'
-import { WEEKDAYS, addDays, fmtHours, formatRange, formatRequestTimes, hoursBetween, toDateKey } from '../lib/date'
+import { WEEKDAYS, addDays, fmtHours, formatRange, formatRequestTimes, toDateKey } from '../lib/date'
 import type { AppData } from '../lib/store'
 import { DUTIES } from '../../shared/duties.js'
 import { POSITIONS } from '../../shared/positions.js'
 import { holidayName } from '../../shared/holidays.js'
+import { netHours } from '../../shared/hours.js'
 import { dayCoverage } from '../../shared/scheduler.js'
 import { ShiftDialog } from './ShiftDialog'
 import { CellMenu, type Clip } from './CellMenu'
@@ -52,10 +53,13 @@ function ShiftText({ shift, showPos }: { shift: Shift; showPos?: boolean }) {
   )
 }
 
-const dayHours = (list: Shift[]) => list.reduce((sum, s) => sum + hoursBetween(s.start, s.end), 0)
+// 合計は実働時間（休憩を引いた時間）。紙のシフト表と同じ
+let BREAKS: { hours: number; minutes: number }[] | undefined
+const dayHours = (list: Shift[]) => list.reduce((sum, s) => sum + netHours(s, BREAKS), 0)
 
 export function WeekTable({ weekStart, today, data, me, onPrevWeek, onNextWeek }: Props) {
   const [editing, setEditing] = useState<{ staffId: string; date: string } | null>(null)
+  BREAKS = data.breaks
   // 担当モード：担当を選んでマスを押すと丸がつく（店長のみ）
   const [dutyMode, setDutyMode] = useState(false)
   const [activeDuty, setActiveDuty] = useState(DUTIES[0].id)

@@ -13,6 +13,10 @@ export type Settings = {
   maxWeeklyHours: number
   minShiftHours: number
   maxShiftHours: number
+  usePatterns: boolean
+  patternWeeks: number
+  unskilledAsCapable: boolean
+  breaks: { hours: number; minutes: number }[]
 }
 export type BandCoverage = {
   id: string
@@ -83,3 +87,7 @@ export declare function needTimeline(
   settings: Partial<Settings> | undefined | null,
   busy: boolean,
 ): { times: string[]; need: Record<string, number[]>; peak: boolean[]; peaks: { label: string; a: number; b: number }[] }
+export declare function learnStaffing(o: {
+  history: { staffId: string; date: string; start: string; end: string }[]
+  settings: Partial<Settings> | undefined | null
+}): { settings: Settings; actual: Record<'weekday' | 'busy', { times: string[]; avg: number[] }>; days: { weekday: number; busy: number } } | null

@@ -8,8 +8,9 @@ import { SkillTable } from './SkillTable'
 import { ProposalView } from './ProposalView'
 import { AnalysisView } from './AnalysisView'
 import { StaffingSettings } from './StaffingSettings'
+import { HistoryView } from './HistoryView'
 
-type Sub = 'ai' | 'analysis' | 'staffing' | 'week' | 'requests' | 'staff'
+type Sub = 'ai' | 'analysis' | 'staffing' | 'learn' | 'week' | 'requests' | 'staff'
 
 type Props = {
   data: AppData
@@ -54,6 +55,7 @@ export function AdminView({ data, today, weekStart, setWeekStart, onOpenSheet }:
               ['ai', '✨ AIシフト提案'],
               ['analysis', '📊 分析'],
               ['staffing', '👥 人数・ピーク設定'],
+              ['learn', '📚 過去のシフト・学習'],
               ['week', 'シフトの確定・担当'],
               ['requests', '希望一覧'],
               ['staff', 'スタッフ'],
@@ -77,6 +79,8 @@ export function AdminView({ data, today, weekStart, setWeekStart, onOpenSheet }:
       )}
 
       {sub === 'staffing' && <StaffingSettings data={data} />}
+
+      {sub === 'learn' && <HistoryView data={data} />}
 
       {sub === 'analysis' && <AnalysisView data={data} weekStart={weekStart} setWeekStart={setWeekStart} />}
 

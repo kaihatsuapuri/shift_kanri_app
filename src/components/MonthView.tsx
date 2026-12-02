@@ -1,7 +1,8 @@
-import { WEEKDAYS, fmtHours, formatRange, hoursBetween, monthGridDays, toDateKey } from '../lib/date'
+import { WEEKDAYS, fmtHours, formatRange, monthGridDays, toDateKey } from '../lib/date'
 import type { AppData } from '../lib/store'
 import type { Staff } from '../types'
 import { holidayName } from '../../shared/holidays.js'
+import { netHours } from '../../shared/hours.js'
 
 type Props = {
   month: Date
@@ -18,12 +19,12 @@ export function MonthView({ month, today, data, me, onOpenWeek }: Props) {
 
   const visible = me ? data.shifts.filter((s) => s.staffId === me.id) : data.shifts
   const monthShifts = visible.filter((s) => s.date.startsWith(monthKey))
-  const totalHours = monthShifts.reduce((sum, s) => sum + hoursBetween(s.start, s.end), 0)
+  const totalHours = monthShifts.reduce((sum, s) => sum + netHours(s, data.breaks), 0)
 
   return (
     <>
       <p className="muted">
-        {me ? `${me.name}さんの` : '全員の'}今月のシフト：{monthShifts.length}件 / 合計 {fmtHours(totalHours)}時間
+        {me ? `${me.name}さんの` : '全員の'}今月のシフト：{monthShifts.length}件 / 合計 {fmtHours(totalHours)}時間（実働）
         {!me && '（日付をクリックするとその週を編集できます）'}
       </p>
       <div className="month-grid">

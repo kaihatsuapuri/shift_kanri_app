@@ -209,6 +209,64 @@ export function StaffingSettings({ data }: { data: AppData }) {
           <input type="checkbox" checked={s.includeNoRequest} onChange={(e) => set({ includeNoRequest: e.target.checked })} />
           シフト希望を出していないアルバイトも候補にする（社員は希望がなくても候補になります）
         </label>
+        <label className="check">
+          <input type="checkbox" checked={s.usePatterns} onChange={(e) => set({ usePatterns: e.target.checked })} />
+          過去のシフトから学習したパターン（いつもの曜日・時間）を使う。学習する期間：
+          <input
+            type="number"
+            min={1}
+            max={52}
+            value={s.patternWeeks}
+            onChange={(e) => set({ patternWeeks: Number(e.target.value) })}
+            className="w-num"
+            aria-label="学習する期間（週）"
+          />
+          週
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={s.unskilledAsCapable} onChange={(e) => set({ unskilledAsCapable: e.target.checked })} />
+          スキルをまだ付けていない人は、全ポジション「一人前」として候補にする
+        </label>
+        <div className="row break-rule">
+          <span className="small">休憩：</span>
+          {s.breaks.map((b, i) => (
+            <span key={i} className="row nowrap">
+              <input
+                type="number"
+                min={1}
+                max={16}
+                step={0.5}
+                value={b.hours}
+                className="w-num"
+                onChange={(e) => set({ breaks: s.breaks.map((x, k) => (k === i ? { ...x, hours: Number(e.target.value) } : x)) })}
+                aria-label="休憩の条件（時間以上）"
+              />
+              時間以上の勤務は
+              <input
+                type="number"
+                min={0}
+                max={180}
+                step={5}
+                value={b.minutes}
+                className="w-num"
+                onChange={(e) => set({ breaks: s.breaks.map((x, k) => (k === i ? { ...x, minutes: Number(e.target.value) } : x)) })}
+                aria-label="休憩（分）"
+              />
+              分を引く
+              {s.breaks.length > 1 && (
+                <button className="link danger" onClick={() => set({ breaks: s.breaks.filter((_, k) => k !== i) })}>
+                  消す
+                </button>
+              )}
+            </span>
+          ))}
+          {s.breaks.length < 3 && (
+            <button className="link" onClick={() => set({ breaks: [...s.breaks, { hours: 8, minutes: 60 }] })}>
+              ＋条件を追加
+            </button>
+          )}
+        </div>
+        <p className="muted small">合計・社員の週合計・月の勤務時間・Excel は、休憩を引いた「実働時間」で計算します（過去のシフト表と同じ計算）。</p>
         <button className="link" onClick={() => setDraft(normalizeSettings(DEFAULT_SETTINGS))}>
           すべて初期設定に戻す
         </button>

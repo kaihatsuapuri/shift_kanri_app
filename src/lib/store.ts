@@ -12,6 +12,8 @@ type Data = {
   marks: CellMark[]
   /** AIシフト提案の設定（店長にだけ届く） */
   settings?: Settings
+  /** 休憩のルール（実働時間の計算用） */
+  breaks?: { hours: number; minutes: number }[]
   /** 本人が登録して承認を待っている人（店長にだけ届く） */
   pending?: { id: string; loginId: string; name: string; createdAt: string }[]
   /** 次に自動で割り振る管理番号（店長にだけ届く） */
@@ -75,6 +77,33 @@ export function useAppData(onError: (msg: string) => void) {
           assigned = (await api<{ loginId: string }>('POST', '/staff', s)).loginId
         })
         return ok ? assigned : null
+      },
+      /** 過去のシフト（CSV）を取り込む前の確認 */
+      previewHistory: async (text: string) => {
+        try {
+          return await api<{
+            weeks: { weekStart: string; shifts: number; existing: number }[]
+            unknown: { name: string; kind: Staff['kind'] }[]
+            errors: string[]
+          }>('POST', '/history/preview', { text })
+        } catch (e) {
+          onError((e as Error).message)
+          return null
+        }
+      },
+      importHistory: async (o: { text: string; mode: 'skip' | 'replace'; createMissing: boolean; password?: string }) => {
+        try {
+          const r = await api<{ inserted: number; created: { name: string; loginId: string }[]; skippedWeeks: number; notImported: string[] }>(
+            'POST',
+            '/history/import',
+            o,
+          )
+          await reload()
+          return r
+        } catch (e) {
+          onError((e as Error).message)
+          return null
+        }
       },
       approveStaff: (id: string, kind: Staff['kind']) => run(() => api('POST', `/staff/${id}/approve`, { kind })),
       updateStaff: (id: string, patch: Partial<Pick<Staff, 'name' | 'kind'>>) =>
