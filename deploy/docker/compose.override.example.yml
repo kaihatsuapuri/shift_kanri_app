@@ -1,0 +1,21 @@
+# 既存の Cloudflare Tunnel（別のアプリ用のトンネルコンテナ）からシフト管理に届くようにする設定
+#
+# 使い方：
+#   1. このファイルを shift_kanri_app フォルダに docker-compose.override.yml という名前でコピー
+#        cp deploy/docker/compose.override.example.yml docker-compose.override.yml
+#   2. 下の name: を、既存のトンネルコンテナが入っているネットワーク名に書き換える
+#        docker inspect ridelink-tunnel --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}'
+#   3. docker compose up -d
+#   4. Cloudflare の既存のトンネルに Public Hostname を追加：komeda.kinesis-jp.com → HTTP / shift-kanri:3000
+#
+# docker-compose.override.yml は docker compose が自動で読み込みます（GitHub には上げません）。
+services:
+  shift:
+    networks:
+      - default
+      - existing-tunnel
+
+networks:
+  existing-tunnel:
+    external: true
+    name: ridelink_default   # ← 既存のトンネルのネットワーク名に書き換える

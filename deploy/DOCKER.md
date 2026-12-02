@@ -71,6 +71,41 @@ Cloudflare の Tunnels 画面でも「HEALTHY」になります。https://komeda
 
 サーバーの中からは `http://127.0.0.1:8081` でも開けます（インターネットからは 8081 番に直接は入れません）。
 
+### すでに別のアプリで Cloudflare Tunnel を使っている場合（トンネルを共用）
+
+**同じトークンで2つ目のトンネルを動かさないでください**（アクセスが2つに振り分けられ、ときどき 502 エラーになります）。
+既存のトンネルに行き先を1つ追加します。既存のアプリ側のファイルは変更しません。
+
+1. `.env` は `SHIFT_PORT=8081` だけにする（`COMPOSE_PROFILES` と `TUNNEL_TOKEN` は書かない）
+2. 既存のトンネルコンテナ（例：`ridelink-tunnel`）のネットワーク名を調べる
+
+```bash
+docker inspect ridelink-tunnel --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}'
+```
+
+- `host` と出た場合 → 手順3〜4は不要。Cloudflare の行き先は `HTTP` / `localhost:8081`
+- それ以外（例：`ridelink_default`）→ 手順3へ
+
+3. シフト管理をそのネットワークにも入れる設定を作る
+
+```bash
+cp deploy/docker/compose.override.example.yml docker-compose.override.yml
+```
+
+```bash
+nano docker-compose.override.yml
+```
+
+最後の `name: ridelink_default` を、手順2で出たネットワーク名に書き換えて保存。
+
+4. 起動し直す
+
+```bash
+docker compose up -d --remove-orphans
+```
+
+5. Cloudflare の**既存のトンネル**に Public Hostname を追加：`komeda` . `kinesis-jp.com` → `HTTP` / `shift-kanri:3000`
+
 ---
 
 ## Tunnel を使わない場合
