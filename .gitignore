@@ -25,3 +25,6 @@ dist-ssr
 
 # シフト管理のデータベース（バックアップは別途）
 data/
+
+# Docker で使うデータ
+backup/

@@ -1,0 +1,29 @@
+# 【80番・443番を既存のサービスが直接使っている場合】
+# Caddy をいちばん前に置いて、アクセスされた名前で振り分けます。
+#   kinesis-jp.com         → 既存のサービス
+#   komeda.kinesis-jp.com  → シフト管理
+#
+# 使い方は deploy/DOCKER.md の「パターン3」を見てください。
+services:
+  caddy:
+    image: caddy:2
+    container_name: caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - web
+
+networks:
+  web:
+    external: true
+
+volumes:
+  caddy_data:
+  caddy_config:

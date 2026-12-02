@@ -117,6 +117,14 @@ npm run dev
 
 `https://komeda.kinesis-jp.com`（サブドメイン）または `https://kinesis-jp.com/komeda`（サブパス）で公開する手順は [deploy/README.md](deploy/README.md) にあります（Caddy で HTTPS 化、systemd で常時起動、毎日のバックアップ）。
 
+### Docker で動かす
+
+```bash
+docker compose up -d --build
+```
+
+すでに別のサービスを Docker で動かしているサーバーで公開する手順は [deploy/DOCKER.md](deploy/DOCKER.md) にあります（Traefik / nginx-proxy / Caddy などのパターン別）。
+
 ## 注意
 
 - 社外（インターネット）に公開する場合は、HTTPS（リバースプロキシ等）の背後に置き、`SECURE_COOKIE=1` を設定してください。

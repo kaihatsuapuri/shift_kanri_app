@@ -1,0 +1,28 @@
+# シフト管理を Docker で動かす
+#   docker compose up -d --build
+# データ（データベース）は ./data に保存されます。
+services:
+  shift:
+    build: .
+    image: shift-kanri:latest
+    container_name: shift-kanri
+    restart: unless-stopped
+    environment:
+      # HTTPS（Caddy / nginx / Traefik など）の後ろで動かす前提の設定
+      SECURE_COOKIE: "1"
+      TRUST_PROXY: "1"
+      # kinesis-jp.com/komeda のようにサブパスで公開する場合だけ # を外す
+      # BASE_PATH: /komeda
+    volumes:
+      - ./data:/app/data
+    # このサーバーの中からだけ 3000 番で使えるようにする（インターネットからは直接入れない）
+    # 既存のリバースプロキシ（Caddy / nginx / Traefik）を Docker で動かしている場合は
+    # この ports を消して、下の networks でそのプロキシと同じネットワークに入れてください。
+    ports:
+      - "127.0.0.1:3000:3000"
+#    networks:
+#      - web
+#
+#networks:
+#  web:
+#    external: true   # 既存のプロキシが使っているネットワーク名に合わせる

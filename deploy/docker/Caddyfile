@@ -1,0 +1,11 @@
+# Docker の Caddy 用。コンテナ名で振り分けます（同じ web ネットワークに入れておくこと）。
+
+komeda.kinesis-jp.com {
+	encode gzip
+	reverse_proxy shift-kanri:3000
+}
+
+# ↓ 既存のサービス。existing-app:8080 を「既存のコンテナ名:ポート」に書き換えてください。
+kinesis-jp.com {
+	reverse_proxy existing-app:8080
+}
