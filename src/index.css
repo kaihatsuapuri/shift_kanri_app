@@ -13,7 +13,11 @@
   --paper: #fdfdfb;
   --ink: #222;
   --ink-line: #555;
-  font-family: system-ui, -apple-system, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+  --slash: #3a3a3a; /* 斜線（休み） */
+  --duty-black: #111827; /* 担当「洗濯」の黒丸 */
+  font-family: 'Noto Sans JP Variable', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', system-ui, sans-serif;
+  font-feature-settings: 'palt' 1; /* かな・記号の詰め（見出しなどがすっきり見える） */
+  -webkit-font-smoothing: antialiased;
   color: var(--text);
   background: var(--bg);
 }
@@ -32,6 +36,8 @@
     --paper: #1e2125;
     --ink: #e6e8eb;
     --ink-line: #6b7280;
+    --slash: #d1d5db;
+    --duty-black: #e5e7eb;
   }
 }
 

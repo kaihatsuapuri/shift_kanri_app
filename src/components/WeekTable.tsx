@@ -27,6 +27,15 @@ const dutyById = new Map(DUTIES.map((d) => [d.id, d]))
 /** 担当の色丸を重ねて表示（紙のシフト表で時間を色ペンで囲むのと同じ） */
 const posById = new Map(POSITIONS.map((p) => [p.id, p]))
 
+/** 配置チェック：同じ時間帯の不足をまとめて1行にする */
+function groupByBand(items: { band: string; text: string }[]) {
+  const m = new Map<string, string[]>()
+  for (const it of items) m.set(it.band, [...(m.get(it.band) ?? []), it.text])
+  return [...m.entries()]
+}
+/** 「ランチピーク」→「ランチ★」（短く） */
+const bandShort = (b: string) => b.replace(/ピーク$/, '★')
+
 function ShiftText({ shift, showPos }: { shift: Shift; showPos?: boolean }) {
   const pos = showPos && shift.position ? posById.get(shift.position) : undefined
   const colors = shift.duties.map((id) => dutyById.get(id)?.color).filter(Boolean) as string[]
@@ -246,6 +255,7 @@ export function WeekTable({ weekStart, today, data, me, onPrevWeek, onNextWeek }
                       aria-checked={activeDuty === d.id}
                       className={`duty-toggle ${activeDuty === d.id ? 'on' : ''}`}
                       style={{ '--duty': d.color } as React.CSSProperties}
+                      data-duty={d.id}
                       onClick={() => setActiveDuty(d.id)}
                     >
                       <span className="duty-ring" />
@@ -327,18 +337,22 @@ export function WeekTable({ weekStart, today, data, me, onPrevWeek, onNextWeek }
                         className={c.shortages.length ? 'short' : c.overs.length || c.warnings.length ? 'over' : 'ok'}
                         title={['時間帯ごとに、スキルが基準以上の人が必要人数いるか', ...c.warnings].join('\n')}
                       >
-                        {c.shortages.map((x, i) => (
-                          <div key={'s' + i}>
-                            {x.band}
-                            {posById.get(x.position)?.short}-{x.lack}
-                          </div>
-                        ))}
-                        {c.overs.map((x, i) => (
-                          <div key={'o' + i} className="over-text">
-                            {x.band}
-                            {posById.get(x.position)?.short}+{x.extra}
-                          </div>
-                        ))}
+                        {groupByBand(c.shortages.map((x) => ({ band: x.band, text: `${posById.get(x.position)?.short}-${x.lack}` }))).map(
+                          ([band, items]) => (
+                            <div key={'s' + band} className="cov-line">
+                              <span className="cov-band">{bandShort(band)}</span>
+                              {items.join(' ')}
+                            </div>
+                          ),
+                        )}
+                        {groupByBand(c.overs.map((x) => ({ band: x.band, text: `${posById.get(x.position)?.short}+${x.extra}` }))).map(
+                          ([band, items]) => (
+                            <div key={'o' + band} className="cov-line over-text">
+                              <span className="cov-band">{bandShort(band)}</span>
+                              {items.join(' ')}
+                            </div>
+                          ),
+                        )}
                         {c.warnings.length > 0 && <div className="over-text">⚠ベテラン不在</div>}
                         {!c.shortages.length && !c.overs.length && !c.warnings.length && '✓'}
                       </td>

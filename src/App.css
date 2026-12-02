@@ -315,13 +315,14 @@ button.link.danger {
   padding: 16px 12px 20px;
   border-radius: 4px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
-  font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;
+  font-feature-settings: 'tnum' 1, 'palt' 1; /* 数字の幅をそろえる */
 }
 
 .sheet-title {
   text-align: center;
-  font-size: 1.05rem;
-  letter-spacing: 0.3em;
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: 0.4em;
   margin-bottom: 6px;
 }
 
@@ -387,7 +388,8 @@ button.link.danger {
 
 .sheet-table th.name {
   padding: 4px 6px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.05em;
+  font-weight: 500;
 }
 
 .sheet-table td.slot {
@@ -441,7 +443,7 @@ button.link.danger {
 .req-hint {
   font-size: 0.7rem;
   padding: 2px;
-  font-family: system-ui, sans-serif;
+  font-family: inherit;
 }
 
 .req-hint-line {
@@ -648,9 +650,19 @@ label.check {
   color: #1a7f45;
 }
 
+.cov-line {
+  white-space: nowrap;
+  line-height: 1.35;
+}
+
+.cov-band {
+  font-weight: 700;
+  margin-right: 3px;
+}
+
 .sheet-table tr.coverage th,
 .sheet-table tr.coverage td {
-  font-family: system-ui, sans-serif;
+  font-family: inherit;
   font-size: 0.7rem;
   padding: 4px 2px;
 }
@@ -661,7 +673,7 @@ label.check {
 
 .pos-mini {
   font-size: 0.6rem;
-  font-family: system-ui, sans-serif;
+  font-family: inherit;
   font-weight: 700;
   margin-left: 2px;
   vertical-align: super;
@@ -1456,7 +1468,7 @@ details.how ul {
   justify-content: center;
   gap: 4px;
   font-size: 0.65rem;
-  font-family: system-ui, sans-serif;
+  font-family: inherit;
   letter-spacing: 0;
   font-weight: 600;
 }
@@ -1588,6 +1600,16 @@ details.how ul {
   color: #fff;
 }
 
+/* ダークモードの「洗濯」は白っぽい色なので、選んだときの文字は黒に */
+@media (prefers-color-scheme: dark) {
+  .duty-palette .duty-toggle.on[data-duty='sentaku'] {
+    color: #111827;
+  }
+  .duty-palette .duty-toggle.on[data-duty='sentaku'] .duty-ring {
+    border-color: #111827;
+  }
+}
+
 .duty-palette .duty-toggle.on .duty-ring {
   border-color: #fff;
   background: transparent;
@@ -1717,13 +1739,22 @@ details.how ul {
 }
 
 /* 斜線（休み）。紙と同じく印刷にも出す */
-.sheet-table td.slashed {
-  background-image: linear-gradient(
+.sheet-table td.slot {
+  position: relative;
+}
+
+/* 斜線（休み）：背景（今日の列・自分の行など）に隠れないよう、マスの上に重ねて描く。印刷にも出す */
+.sheet-table td.slashed::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
     to bottom right,
-    transparent calc(50% - 0.8px),
-    var(--ink-line) calc(50% - 0.8px),
-    var(--ink-line) calc(50% + 0.8px),
-    transparent calc(50% + 0.8px)
+    transparent calc(50% - 1px),
+    var(--slash) calc(50% - 1px),
+    var(--slash) calc(50% + 1px),
+    transparent calc(50% + 1px)
   );
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
@@ -2153,6 +2184,7 @@ table.requests td.ng {
     --paper: #fff;
     --ink: #000;
     --ink-line: #000;
+    --slash: #000;
   }
   :root,
   body {
