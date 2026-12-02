@@ -1,4 +1,5 @@
 import type { Shift } from '../types'
+import { confirmDialog, notify } from '../lib/ui'
 import { WEEKDAYS, formatRange } from '../lib/date'
 import type { AppData } from '../lib/store'
 import { DUTIES } from '../../shared/duties.js'
@@ -56,12 +57,12 @@ export function DutyAssign({ days, dayKeys, today, data }: Props) {
         cnt.set(pick.staffId, (cnt.get(pick.staffId) ?? 0) + 1)
       }
     }
-    if (!items.length) return alert('空いている担当はありません')
+    if (!items.length) return notify('空いている担当はありません')
     data.assignDuties(items)
   }
 
-  const clearAll = () => {
-    if (!confirm('今週の担当をすべて外しますか？')) return
+  const clearAll = async () => {
+    if (!(await confirmDialog('今週の担当をすべて外しますか？', { ok: '外す', danger: true }))) return
     const items = dayKeys.flatMap((date) =>
       DUTIES.filter((d) => assigned(date, d.id)).map((d) => ({ date, dutyId: d.id, shiftId: null })),
     )

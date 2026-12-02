@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { confirmDialog, notify, promptDialog } from '../lib/ui'
 import type { Shift, Staff } from '../types'
 import { WEEKDAYS, addDays, fmtHours, formatRange, formatRequestTimes, toDateKey } from '../lib/date'
 import type { AppData } from '../lib/store'
@@ -9,6 +10,7 @@ import { netHours } from '../../shared/hours.js'
 import { dayCoverage } from '../../shared/scheduler.js'
 import { ShiftDialog } from './ShiftDialog'
 import { CellMenu, type Clip } from './CellMenu'
+import { buildPresets } from '../lib/presets'
 import { useCellGestures, useSwipe } from '../lib/gestures'
 
 type Props = {
@@ -104,7 +106,35 @@ export function WeekTable({ weekStart, today, data, me, onPrevWeek, onNextWeek }
   const findReq = (staffId: string, date: string) =>
     data.requests.find((r) => r.staffId === staffId && r.date === date)
   const isSlashed = (staffId: string, date: string) => data.marks.some((m) => m.staffId === staffId && m.date === date)
-  const toggleSlash = (staffId: string, date: string) => data.setMark(staffId, date, !isSlashed(staffId, date))
+  const nameOf = (staffId: string) => data.staff.find((x) => x.id === staffId)?.name ?? ''
+  const mdOf = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`
+  /** 斜線＝その日は休み。シフトが入っている日に斜線をつけるときは、シフトを消してよいか確認する */
+  const toggleSlash = async (staffId: string, date: string) => {
+    const on = !isSlashed(staffId, date)
+    const r = await data.setMark(staffId, date, on)
+    if (r !== 'confirm') return
+    const times = shiftsOf(staffId, date)
+      .map((x) => formatRange(x.start, x.end))
+      .join(' / ')
+    const yes = await confirmDialog(`${mdOf(date)} を休み（斜線）にしますか？`, {
+      message: `${nameOf(staffId)} さんのこの日のシフト（${times}）は削除されます。`,
+      ok: 'シフトを消して休みにする',
+      danger: true,
+    })
+    if (yes) await data.setMark(staffId, date, true, true)
+  }
+  /** マスをタップ：斜線の日は、先に斜線を外すか確認してから時間の入力へ */
+  const openEditor = async (staffId: string, date: string) => {
+    if (isSlashed(staffId, date)) {
+      const yes = await confirmDialog(`${mdOf(date)} は休み（斜線）の日です`, {
+        message: '斜線を外して、勤務時間を入力しますか？',
+        ok: '斜線を外して入力',
+      })
+      if (!yes) return
+      if (!(await data.setMark(staffId, date, false))) return
+    }
+    setEditing({ staffId, date })
+  }
   const noteOf = (staffId: string) =>
     data.notes.find((n) => n.staffId === staffId && n.weekStart === weekKey)?.note ?? ''
 
@@ -119,9 +149,15 @@ export function WeekTable({ weekStart, today, data, me, onPrevWeek, onNextWeek }
   const allTotals = dayKeys.map((k) => dayHours(weekShifts.filter((s) => s.date === k)))
   const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 
-  const editNote = (s: Staff) => {
+  const editNote = async (s: Staff) => {
     if (!canEdit) return
-    const next = prompt(`${s.name} さんの備考`, noteOf(s.id))
+    const next = await promptDialog(`${s.name} さんの備考`, {
+      value: noteOf(s.id),
+      placeholder: '例：研修中、テスト期間',
+      message: 'この週の備考欄に表示されます（空欄にすると消えます）',
+      ok: '保存',
+      multiline: true,
+    })
     if (next !== null) data.setNote(s.id, weekKey, next)
   }
 
@@ -182,7 +218,7 @@ export function WeekTable({ weekStart, today, data, me, onPrevWeek, onNextWeek }
                 className="slot-btn"
                 disabled={!canEditRow(s.id)}
                 {...gestures(`${s.id}|${key}`, {
-                  tap: () => setEditing({ staffId: s.id, date: key }),
+                  tap: () => openEditor(s.id, key),
                   double: () => toggleSlash(s.id, key),
                   long: () => setMenu({ staffId: s.id, date: key }),
                 })}
@@ -420,7 +456,7 @@ export function WeekTable({ weekStart, today, data, me, onPrevWeek, onNextWeek }
               onClose={close}
               onEdit={() => {
                 close()
-                setEditing(menu)
+                openEditor(menu.staffId, menu.date)
               }}
               onToggleSlash={() => {
                 close()
@@ -433,6 +469,7 @@ export function WeekTable({ weekStart, today, data, me, onPrevWeek, onNextWeek }
               onPaste={() => {
                 if (!clip) return
                 close()
+                if (isSlashed(menu.staffId, menu.date)) return notify('休み（斜線）の日には貼り付けできません。先に斜線を外してください', 'error')
                 data.saveDayShifts(
                   menu.staffId,
                   menu.date,
@@ -448,9 +485,10 @@ export function WeekTable({ weekStart, today, data, me, onPrevWeek, onNextWeek }
                   list,
                 )
               }}
-              onDelete={() => {
-                if (!confirm(`${st.name} さんの ${menu.date} のシフトを削除しますか？`)) return
+              onDelete={async () => {
                 close()
+                if (!(await confirmDialog(`${st.name} さんの ${menu.date.slice(5).replace('-', '/')} のシフトを削除しますか？`, { ok: '削除', danger: true })))
+                  return
                 data.saveDayShifts(menu.staffId, menu.date, [], list)
               }}
             />
@@ -464,7 +502,14 @@ export function WeekTable({ weekStart, today, data, me, onPrevWeek, onNextWeek }
           shifts={shiftsOf(editing.staffId, editing.date)}
           request={findReq(editing.staffId, editing.date)}
           canEditDuties={canEdit}
+          presets={buildPresets(data.shifts, editing.staffId, editing.date, data.settings?.patternWeeks ?? 12)}
+          open={data.settings?.open}
+          close={data.settings?.close}
           onClose={() => setEditing(null)}
+          onDayOff={async () => {
+            const ok = await data.setMark(editing.staffId, editing.date, true, true)
+            if (ok) setEditing(null)
+          }}
           onSave={async (next) => {
             const ok = await data.saveDayShifts(
               editing.staffId,

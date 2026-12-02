@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { PeriodNav } from './PeriodNav'
+import { confirmDialog } from '../lib/ui'
 import { addDays, addMonths, startOfWeek, toDateKey } from '../lib/date'
 import type { AppData } from '../lib/store'
 import { DutyAssign } from './DutyAssign'
@@ -39,8 +41,9 @@ export function AdminView({ data, today, weekStart, setWeekStart, onOpenSheet }:
 
   const toggleLock = async (ws: string, locked: boolean, label: string) => {
     if (locked) {
-      if (confirm(`${label} の週の確定を解除しますか？\nスタッフが自分のシフトを変更できるようになります。`)) await data.unlockWeek(ws)
-    } else if (confirm(`${label} の週のシフトを確定しますか？\n確定後は店長以外だれも変更できなくなります。`)) {
+      if (await confirmDialog(`${label} の週の確定を解除しますか？`, { message: 'スタッフが自分のシフトを変更できるようになります。', ok: '解除' }))
+        await data.unlockWeek(ws)
+    } else if (await confirmDialog(`${label} の週のシフトを確定しますか？`, { message: '確定後は店長以外だれも変更できなくなります。', ok: '確定する' })) {
       await data.lockWeek(ws)
     }
   }
@@ -86,24 +89,19 @@ export function AdminView({ data, today, weekStart, setWeekStart, onOpenSheet }:
 
       {sub === 'week' && (
         <>
-          <div className="row nav">
-            <button className="secondary" onClick={() => setWeekStart((d) => addDays(d, -7))}>
-              ← 前週
-            </button>
-            <h3 className="week-label">
-              {md(days[0])} 〜 {md(days[6])}
-            </h3>
-            <button className="secondary" onClick={() => setWeekStart((d) => addDays(d, 7))}>
-              次週 →
-            </button>
-            <button className="link" onClick={() => setWeekStart(startOfWeek(new Date()))}>
-              今週
-            </button>
-            <span className="grow" />
-            <button className="link" onClick={onOpenSheet}>
-              この週のシフト表を開く
-            </button>
-          </div>
+          <PeriodNav
+            label={`${md(days[0])} 〜 ${md(days[6])}`}
+            prevLabel="前の週"
+            nextLabel="次の週"
+            onPrev={() => setWeekStart((d) => addDays(d, -7))}
+            onNext={() => setWeekStart((d) => addDays(d, 7))}
+            onToday={() => setWeekStart(startOfWeek(new Date()))}
+            actions={
+              <button className="link" onClick={onOpenSheet}>
+                シフト表を開く
+              </button>
+            }
+          />
 
           <div className={`lock-card ${lock ? 'locked' : ''}`}>
             <div>
@@ -146,15 +144,13 @@ export function AdminView({ data, today, weekStart, setWeekStart, onOpenSheet }:
 
       {sub === 'requests' && (
         <>
-          <div className="row nav">
-            <button className="secondary" onClick={() => setReqMonth((d) => addMonths(d, -1))}>
-              ← 前月
-            </button>
-            <h3 className="week-label">{ym(reqMonth)}のシフト希望</h3>
-            <button className="secondary" onClick={() => setReqMonth((d) => addMonths(d, 1))}>
-              次月 →
-            </button>
-          </div>
+          <PeriodNav
+            label={`${ym(reqMonth)}のシフト希望`}
+            prevLabel="前の月"
+            nextLabel="次の月"
+            onPrev={() => setReqMonth((d) => addMonths(d, -1))}
+            onNext={() => setReqMonth((d) => addMonths(d, 1))}
+          />
           <RequestView month={reqMonth} today={today} data={data} />
         </>
       )}

@@ -457,6 +457,8 @@ export function createApp(db) {
     dt.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7))
     return dt.toISOString().slice(0, 10)
   }
+  // 斜線（休み）の日か
+  const isDayOff = (staffId, d) => Boolean(db.prepare('SELECT 1 FROM cell_marks WHERE staff_id = ? AND date = ?').get(staffId, d))
   const isLocked = (d) => Boolean(db.prepare('SELECT 1 FROM week_locks WHERE week_start = ?').get(weekStartOf(d)))
 
   /**
@@ -476,6 +478,9 @@ export function createApp(db) {
     const staff = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'staff'").get(String(body.staffId))
     if (!staff) throw bad('スタッフが見つかりません')
     const d = date(body.date)
+    // 斜線（休み）の日にはシフトを入れない
+    if (isDayOff(staff.id, d))
+      throw new HttpError(409, 'この日は休み（斜線）です。シフトを入れる場合は、先に斜線を外してください')
     const existing = db
       .prepare('SELECT staff_id, date, duties, position, start_time, end_time, reason FROM shifts WHERE id = ?')
       .get(p.id)
@@ -520,8 +525,22 @@ export function createApp(db) {
     const staff = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'staff'").get(String(body.staffId))
     if (!staff) throw bad('スタッフが見つかりません')
     checkShiftEdit(user, staff.id, d)
-    if (body.on) db.prepare('INSERT OR IGNORE INTO cell_marks (staff_id, date) VALUES (?, ?)').run(staff.id, d)
-    else db.prepare('DELETE FROM cell_marks WHERE staff_id = ? AND date = ?').run(staff.id, d)
+    if (body.on) {
+      // シフトが入っている日を休みにする場合は、シフトを消してよいか確認してから
+      const has = db.prepare('SELECT start_time, end_time FROM shifts WHERE staff_id = ? AND date = ?').all(staff.id, d)
+      if (has.length && !body.removeShifts) {
+        return { ok: false, needsConfirm: true, shifts: has.map((r) => ({ start: r.start_time, end: r.end_time })) }
+      }
+      db.exec('BEGIN')
+      try {
+        db.prepare('DELETE FROM shifts WHERE staff_id = ? AND date = ?').run(staff.id, d)
+        db.prepare('INSERT OR IGNORE INTO cell_marks (staff_id, date) VALUES (?, ?)').run(staff.id, d)
+        db.exec('COMMIT')
+      } catch (e) {
+        db.exec('ROLLBACK')
+        throw e
+      }
+    } else db.prepare('DELETE FROM cell_marks WHERE staff_id = ? AND date = ?').run(staff.id, d)
     return { ok: true }
   })
 
@@ -548,6 +567,8 @@ export function createApp(db) {
     const kind = body.kind === 'available' || body.kind === 'unavailable' ? body.kind : null
     if (!kind) throw bad('希望の種類が正しくありません')
     const d = date(body.date)
+    if (kind === 'available' && isDayOff(user.id, d))
+      throw new HttpError(409, 'この日は休み（斜線）になっています。出勤できる場合は、先に斜線を外してください')
     const start = kind === 'available' ? time(body.start) : null
     const end = kind === 'available' ? time(body.end) : null
     // 2回目（任意）：午前＋午後のように分けて入りたいとき
@@ -742,7 +763,7 @@ export function createApp(db) {
     const list = Array.isArray(body.shifts) ? body.shifts : []
     if (list.length > 500) throw bad('シフトが多すぎます')
     const staffIds = new Set(staffRows().map((s) => s.id))
-    const rows = list.map((s) => {
+    const rows = list.filter((s) => !isDayOff(String(s.staffId), String(s.date))).map((s) => {
       if (!staffIds.has(s.staffId)) throw bad('スタッフが見つかりません')
       const d = date(s.date)
       if (!dayKeys.includes(d)) throw bad('その週以外の日付が含まれています')

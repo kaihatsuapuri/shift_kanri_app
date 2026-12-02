@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { confirmDialog, notify, promptDialog } from '../lib/ui'
 import type { Staff } from '../types'
 import type { AppData } from '../lib/store'
 
@@ -15,7 +16,7 @@ export function StaffPanel({ data }: { data: AppData }) {
     e.preventDefault()
     const assigned = await data.addStaff({ name: name.trim(), loginId: loginId.trim(), password, kind })
     if (assigned) {
-      alert(`${name} さんを追加しました。\n管理番号: ${assigned}\n管理番号と初期パスワードを本人に伝えてください。`)
+      notify(`${name} さんを追加しました（管理番号 ${assigned}）。管理番号と初期パスワードを本人に伝えてください`)
       setName('')
       setLoginId('')
       setPassword('')
@@ -95,8 +96,8 @@ export function StaffPanel({ data }: { data: AppData }) {
                 </select>
                 <button
                   className="link"
-                  onClick={() => {
-                    const n = prompt('名前を変更', s.name)
+                  onClick={async () => {
+                    const n = await promptDialog('名前を変更', { value: s.name, ok: '変更' })
                     if (n && n.trim() && n !== s.name) data.updateStaff(s.id, { name: n.trim() })
                   }}
                 >
@@ -104,17 +105,21 @@ export function StaffPanel({ data }: { data: AppData }) {
                 </button>
                 <button
                   className="link"
-                  onClick={() => {
-                    const pw = prompt(`${s.name} さんの新しいパスワード（8文字以上）`)
-                    if (pw) data.resetStaffPassword(s.id, pw).then((ok) => ok && alert('パスワードを再設定しました'))
+                  onClick={async () => {
+                    const pw = await promptDialog(`${s.name} さんのパスワードを再設定`, {
+                      message: '新しいパスワード（8文字以上）を入力して、本人に伝えてください',
+                      ok: '再設定',
+                    })
+                    if (pw && (await data.resetStaffPassword(s.id, pw))) notify('パスワードを再設定しました')
                   }}
                 >
                   PW再設定
                 </button>
                 <button
                   className="link danger"
-                  onClick={() => {
-                    if (confirm(`${s.name} を削除しますか？（シフトと希望も削除されます）`)) data.removeStaff(s.id)
+                  onClick={async () => {
+                    if (await confirmDialog(`${s.name} さんを削除しますか？`, { message: 'シフトと希望も削除されます。元に戻せません。', ok: '削除', danger: true }))
+                      data.removeStaff(s.id)
                   }}
                 >
                   削除
@@ -153,8 +158,8 @@ function PendingList({ data }: { data: AppData }) {
             <button onClick={() => data.approveStaff(p.id, kinds[p.id] ?? 'part')}>承認</button>
             <button
               className="link danger"
-              onClick={() => {
-                if (confirm(`${p.name}（No.${p.loginId}）の登録を却下しますか？`)) data.removeStaff(p.id)
+              onClick={async () => {
+                if (await confirmDialog(`${p.name}（No.${p.loginId}）の登録を却下しますか？`, { ok: '却下', danger: true })) data.removeStaff(p.id)
               }}
             >
               却下

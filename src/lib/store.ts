@@ -125,8 +125,18 @@ export function useAppData(onError: (msg: string) => void) {
         run(async () => {
           for (const it of items) await api('PUT', `/duties/${it.date}/${it.dutyId}`, { shiftId: it.shiftId })
         }),
-      setMark: (staffId: string, date: string, on: boolean) =>
-        run(() => api('PUT', '/marks', { staffId, date, on })),
+      /**
+       * 斜線（休み）をつける／外す。
+       * シフトが入っている日に斜線をつけるときは、removeShifts を付けないと 'confirm' が返る（シフトは消えない）
+       */
+      setMark: async (staffId: string, date: string, on: boolean, removeShifts = false): Promise<boolean | 'confirm'> => {
+        let needs = false
+        const ok = await run(async () => {
+          const r = await api<{ needsConfirm?: boolean }>('PUT', '/marks', { staffId, date, on, removeShifts })
+          needs = Boolean(r?.needsConfirm)
+        })
+        return ok && needs ? 'confirm' : ok
+      },
       saveSettings: (settings: Settings) => run(() => api('PUT', '/settings', settings)),
       /** 提案を作る（保存はしない） */
       propose: async (weekStart: string, mode: 'fill' | 'replace', seed: number): Promise<Proposal | null> => {

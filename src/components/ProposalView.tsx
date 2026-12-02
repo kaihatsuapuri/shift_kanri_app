@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { PeriodNav } from './PeriodNav'
+import { confirmDialog, notify } from '../lib/ui'
 import { WEEKDAYS, addDays, formatRange, startOfWeek, toDateKey } from '../lib/date'
 import type { AppData, Proposal } from '../lib/store'
 import { POSITIONS } from '../../shared/positions.js'
@@ -50,10 +52,10 @@ export function ProposalView({ data, weekStart, setWeekStart, onOpenSheet, onOpe
       current.mode === 'replace'
         ? `${md(days[0])}〜${md(days[6])} の今のシフトをすべて消して、提案（${current.shifts.length}件）に置き換えます。よろしいですか？`
         : `${md(days[0])}〜${md(days[6])} に提案（${current.shifts.length}件）を追加します。よろしいですか？`
-    if (!confirm(msg + (lock ? '\n※この週は確定済みです。' : ''))) return
+    if (!(await confirmDialog(msg, { message: lock ? 'この週は確定済みです。' : undefined, ok: '反映する' }))) return
     if (await data.applyProposal(weekKey, current.mode, current.shifts)) {
       setProposal(null)
-      alert('シフト表に反映しました。シフト表で自由に直せます。')
+      notify('シフト表に反映しました。シフト表で自由に直せます')
       onOpenSheet()
     }
   }
@@ -71,20 +73,14 @@ export function ProposalView({ data, weekStart, setWeekStart, onOpenSheet, onOpe
 
   return (
     <>
-      <div className="row nav">
-        <button className="secondary" onClick={() => setWeekStart((d) => addDays(d, -7))}>
-          ← 前週
-        </button>
-        <h3 className="week-label">
-          {md(days[0])} 〜 {md(days[6])}
-        </h3>
-        <button className="secondary" onClick={() => setWeekStart((d) => addDays(d, 7))}>
-          次週 →
-        </button>
-        <button className="link" onClick={() => setWeekStart(startOfWeek(new Date()))}>
-          今週
-        </button>
-      </div>
+      <PeriodNav
+        label={`${md(days[0])} 〜 ${md(days[6])}`}
+        prevLabel="前の週"
+        nextLabel="次の週"
+        onPrev={() => setWeekStart((d) => addDays(d, -7))}
+        onNext={() => setWeekStart((d) => addDays(d, 7))}
+        onToday={() => setWeekStart(startOfWeek(new Date()))}
+      />
 
       {noSkills && (
         <p className="error">まだスキルが設定されていません。「スタッフ」タブでキッチン・ドリンク・ホール・裏（在庫）のスキルを付けてください。</p>

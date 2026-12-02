@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { confirmDialog, notify } from '../lib/ui'
 import type { AppData } from '../lib/store'
 import { addDays, startOfWeek, toDateKey } from '../lib/date'
 import { learnPatterns, WEEKDAY_LABELS } from '../../shared/patterns.js'
@@ -272,8 +273,14 @@ function LearnedStaffing({ data }: { data: AppData }) {
   const sum = (c: Record<string, number>) => POSITIONS.reduce((n, p) => n + (c[p.id] ?? 0), 0)
 
   const apply = async () => {
-    if (!confirm('時間帯ごとの人数とピークの追加人数を、過去の実績に合わせます。よろしいですか？\n（キッチン・ドリンク・ホールの分け方は今の設定の比率で配分します）')) return
-    if (await data.saveSettings(learned.settings)) alert('人数の設定を更新しました。「人数・ピーク設定」で細かく直せます。')
+    if (
+      !(await confirmDialog('人数の設定を過去の実績に合わせますか？', {
+        message: 'キッチン・ドリンク・ホールの分け方は、今の設定の比率で配分します。',
+        ok: '合わせる',
+      }))
+    )
+      return
+    if (await data.saveSettings(learned.settings)) notify('人数の設定を更新しました。「人数・ピーク設定」で細かく直せます')
   }
 
   return (

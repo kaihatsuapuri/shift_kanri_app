@@ -29,8 +29,8 @@ export function CellMenu(p: Props) {
             {p.staff.name} ・ {formatDateJa(p.date)}
           </strong>
           <div className="muted small">
-            {p.shifts.length ? p.shifts.map((s) => formatRange(s.start, s.end)).join(' / ') : 'シフトなし'}
-            {p.slashed && '（斜線）'}
+            {p.shifts.length ? p.shifts.map((s) => formatRange(s.start, s.end)).join(' / ') : !p.slashed && 'シフトなし'}
+            {p.slashed && '休み（斜線）'}
           </div>
           {p.request && (
             <div className={`small ${p.request.kind === 'available' ? 'ok-text' : 'ng-text'}`}>
@@ -40,17 +40,17 @@ export function CellMenu(p: Props) {
           )}
         </div>
         <button role="menuitem" onClick={p.onEdit}>
-          ✏️ 勤務時間を入力・編集
+          ✏️ {p.slashed ? '斜線を外して勤務時間を入力' : '勤務時間を入力・編集'}
         </button>
         <button role="menuitem" onClick={p.onToggleSlash}>
-          ⟋ 斜線を{p.slashed ? '外す' : 'つける'}
+          ⟋ {p.slashed ? '斜線を外す（休みをやめる）' : p.shifts.length ? 'シフトを消して休み（斜線）にする' : '休み（斜線）にする'}
         </button>
         {p.shifts.length > 0 && (
           <button role="menuitem" onClick={p.onCopy}>
             📋 この時間をコピー
           </button>
         )}
-        {p.clip && (
+        {p.clip && !p.slashed && (
           <button role="menuitem" onClick={p.onPaste}>
             📥 貼り付け（{clipText}）
           </button>

@@ -1,4 +1,5 @@
 import { addDays, startOfWeek, toDateKey } from '../lib/date'
+import { PeriodNav } from './PeriodNav'
 import type { AppData } from '../lib/store'
 import { dayCoverage } from '../../shared/scheduler.js'
 import { CoverageReport } from './CoverageReport'
@@ -22,20 +23,14 @@ export function AnalysisView({ data, weekStart, setWeekStart }: Props) {
   )
   return (
     <>
-      <div className="row nav">
-        <button className="secondary" onClick={() => setWeekStart((d) => addDays(d, -7))}>
-          ← 前週
-        </button>
-        <h3 className="week-label">
-          {md(days[0])} 〜 {md(days[6])}
-        </h3>
-        <button className="secondary" onClick={() => setWeekStart((d) => addDays(d, 7))}>
-          次週 →
-        </button>
-        <button className="link" onClick={() => setWeekStart(startOfWeek(new Date()))}>
-          今週
-        </button>
-      </div>
+      <PeriodNav
+        label={`${md(days[0])} 〜 ${md(days[6])}`}
+        prevLabel="前の週"
+        nextLabel="次の週"
+        onPrev={() => setWeekStart((d) => addDays(d, -7))}
+        onNext={() => setWeekStart((d) => addDays(d, 7))}
+        onToday={() => setWeekStart(startOfWeek(new Date()))}
+      />
       <CoverageReport dayKeys={dayKeys} coverage={coverage} />
       <FairnessReport data={data} weekStart={weekStart} />
     </>

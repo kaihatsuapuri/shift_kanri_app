@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ShiftRequest } from '../types'
 import { formatDateJa } from '../lib/date'
+import { TimeRangePicker, type Preset, type Range } from './TimeRangePicker'
 
 type Props = {
   date: string
@@ -8,84 +9,81 @@ type Props = {
   onSave: (r: Omit<ShiftRequest, 'id' | 'staffId' | 'date'>) => void
   onDelete?: () => void
   onClose: () => void
+  presets?: Preset[]
 }
 
-export function RequestDialog({ date, request, onSave, onDelete, onClose }: Props) {
+const toMin = (t: string) => {
+  const [h, m] = t.split(':').map(Number)
+  return h * 60 + m
+}
+
+/** スタッフのシフト希望（出勤できる時間 ／ できない）。1日2回（午前＋午後）にも対応 */
+export function RequestDialog({ date, request, onSave, onDelete, onClose, presets = [] }: Props) {
   const [kind, setKind] = useState<ShiftRequest['kind']>(request?.kind ?? 'available')
-  const [start, setStart] = useState(request?.start ?? '10:00')
-  const [end, setEnd] = useState(request?.end ?? '18:00')
-  // 2回目（午前＋午後のように分けて入る場合）
+  const [first, setFirst] = useState<Range | null>(
+    request?.start && request.end ? { start: request.start, end: request.end } : presets[0] ? { start: presets[0].start, end: presets[0].end } : null,
+  )
+  const [second, setSecond] = useState<Range | null>(request?.start2 && request.end2 ? { start: request.start2, end: request.end2 } : null)
   const [split, setSplit] = useState(Boolean(request?.start2 && request?.end2))
-  const [start2, setStart2] = useState(request?.start2 ?? '17:00')
-  const [end2, setEnd2] = useState(request?.end2 ?? '21:30')
   const [note, setNote] = useState(request?.note ?? '')
   const [error, setError] = useState('')
-
-  const enableSplit = () => {
-    // よくある形（朝＋夕方）を初期値に
-    if (!request?.start2) {
-      setStart('06:30')
-      setEnd('09:00')
-    }
-    setSplit(true)
-  }
 
   const save = () => {
     const n = note.trim() || undefined
     if (kind === 'unavailable') return onSave({ kind, note: n })
-    if (start === end || (split && start2 === end2)) return setError('開始と終了が同じ時間です')
-    if (split && start2 < end && start2 >= start) return setError('2回目は1回目が終わってからの時間にしてください')
-    onSave(split ? { kind, start, end, start2, end2, note: n } : { kind, start, end, note: n })
+    if (!first) return setError('出勤できる時間を選んでください')
+    if (split) {
+      if (!second) return setError('2回目の時間を選んでください')
+      if (toMin(second.start) < toMin(first.end)) return setError('2回目は1回目が終わってからの時間にしてください')
+      return onSave({ kind, ...first, start2: second.start, end2: second.end, note: n })
+    }
+    onSave({ kind, ...first, note: n })
   }
 
   return (
-    <div className="backdrop" onClick={onClose}>
-      <div className="dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-        <h3>{formatDateJa(date)} の希望</h3>
-        <div className="row seg">
-          <button className={kind === 'available' ? '' : 'secondary'} onClick={() => setKind('available')}>
-            出勤できる
+    <div className="backdrop sheet-menu-backdrop" onClick={onClose}>
+      <div className="dialog shift-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`${formatDateJa(date)} の希望`}>
+        <div className="dialog-head">
+          <h3>{formatDateJa(date)} の希望</h3>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="閉じる">
+            ✕
           </button>
-          <button className={kind === 'unavailable' ? 'danger' : 'secondary'} onClick={() => setKind('unavailable')}>
-            出勤できない
+        </div>
+        <div className="seg-big" role="radiogroup" aria-label="出勤できるか">
+          <button role="radio" aria-checked={kind === 'available'} className={kind === 'available' ? 'on ok' : ''} onClick={() => setKind('available')}>
+            ○ 出勤できる
+          </button>
+          <button role="radio" aria-checked={kind === 'unavailable'} className={kind === 'unavailable' ? 'on ng' : ''} onClick={() => setKind('unavailable')}>
+            × 出勤できない
           </button>
         </div>
         {kind === 'available' && (
           <>
-            <div className="req-range">
-              {split && <div className="req-range-label">1回目（午前など）</div>}
-              <div className="row">
-                <label>
-                  開始
-                  <input type="time" value={start} onChange={(e) => setStart(e.target.value)} aria-label="1回目の開始" />
-                </label>
-                <label>
-                  終了
-                  <input type="time" value={end} onChange={(e) => setEnd(e.target.value)} aria-label="1回目の終了" />
-                </label>
+            <div className="shift-row">
+              <div className="row-head">
+                <span className="row-title">{split ? '1回目（午前など）' : '出勤できる時間'}</span>
               </div>
+              <TimeRangePicker value={first} onChange={setFirst} presets={presets} label="1回目" />
             </div>
             {split ? (
-              <div className="req-range second">
-                <div className="req-range-label">
-                  2回目（午後など）
-                  <button className="link danger" onClick={() => setSplit(false)}>
-                    消す
+              <div className="shift-row">
+                <div className="row-head">
+                  <span className="row-title">2回目（午後など）</span>
+                  <span className="grow" />
+                  <button className="link danger small" onClick={() => setSplit(false)}>
+                    この回を消す
                   </button>
                 </div>
-                <div className="row">
-                  <label>
-                    開始
-                    <input type="time" value={start2} onChange={(e) => setStart2(e.target.value)} aria-label="2回目の開始" />
-                  </label>
-                  <label>
-                    終了
-                    <input type="time" value={end2} onChange={(e) => setEnd2(e.target.value)} aria-label="2回目の終了" />
-                  </label>
-                </div>
+                <TimeRangePicker value={second} onChange={setSecond} presets={presets} label="2回目" />
               </div>
             ) : (
-              <button className="link add-split" onClick={enableSplit}>
+              <button
+                className="link add-split"
+                onClick={() => {
+                  setSplit(true)
+                  if (!second) setSecond({ start: '17:00', end: '21:30' })
+                }}
+              >
                 ＋ 午前と午後に分けて入る（1日2回）
               </button>
             )}
@@ -96,16 +94,19 @@ export function RequestDialog({ date, request, onSave, onDelete, onClose }: Prop
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="例：昼は用事があります" />
         </label>
         {error && <p className="error">{error}</p>}
-        <div className="row end">
+        <div className="dialog-actions">
           {onDelete && (
-            <button className="danger" onClick={onDelete}>
-              取り消し
+            <button className="danger-outline" onClick={onDelete}>
+              希望を取り消す
             </button>
           )}
+          <span className="grow" />
           <button className="secondary" onClick={onClose}>
             キャンセル
           </button>
-          <button onClick={save}>保存</button>
+          <button className="primary-wide" onClick={save}>
+            保存
+          </button>
         </div>
       </div>
     </div>

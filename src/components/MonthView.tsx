@@ -52,12 +52,15 @@ export function MonthView({ month, today, data, me, onOpenWeek }: Props) {
               {dayShifts.map((s) => {
                 const st = staffById.get(s.staffId)
                 return (
-                  <span key={s.id} className="chip" style={{ background: st?.color }}>
-                    {me ? '' : `${st?.name} `}
-                    {formatRange(s.start, s.end)}
+                  <span key={s.id} className="chip" style={{ background: st?.color }} title={`${st?.name} ${formatRange(s.start, s.end)}`}>
+                    {!me && <span className="chip-name">{st?.name}</span>}
+                    <span className={me ? '' : 'chip-time'}>{formatRange(s.start, s.end)}</span>
                   </span>
                 )
               })}
+              {me && dayShifts.length === 0 && data.marks.some((m) => m.staffId === me.id && m.date === key) && (
+                <span className="chip off">休み</span>
+              )}
             </button>
           )
         })}

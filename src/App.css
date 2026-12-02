@@ -41,27 +41,6 @@
   font-weight: 600;
 }
 
-.user {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.toast {
-  position: fixed;
-  left: 50%;
-  bottom: 24px;
-  transform: translateX(-50%);
-  background: var(--danger);
-  color: #fff;
-  padding: 10px 16px;
-  border-radius: 8px;
-  z-index: 20;
-  max-width: calc(100% - 32px);
-  cursor: pointer;
-}
-
 /* ---------- generic ---------- */
 .panel {
   background: var(--surface);
@@ -1943,6 +1922,10 @@ details.how ul {
   .req-hint-line {
     white-space: normal;
   }
+  .sheet-table tr.coverage td {
+    overflow-wrap: anywhere;
+    overflow: hidden;
+  }
 }
 
 /* ---------- dialog ---------- */
@@ -1954,6 +1937,9 @@ details.how ul {
   place-items: center;
   padding: 16px;
   z-index: 10;
+  /* 中身が広くても画面幅を超えないように */
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
 }
 
 .dialog {
@@ -2229,5 +2215,693 @@ table.requests td.ng {
   .shift-text.circled {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+}
+
+
+/* =====================================================================
+   見やすさ・使いやすさの改善（ヘッダー・週の移動・ダイアログ・時間の選択）
+   ===================================================================== */
+
+/* ---------- ヘッダー：1行目にタイトルとユーザー、2行目にタブ ---------- */
+.topbar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.topbar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.user-menu {
+  margin-left: auto;
+  position: relative;
+}
+.user-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 10px 3px 3px;
+  max-width: 60vw;
+}
+.user-btn:hover {
+  background: var(--hover);
+}
+.avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+  flex: none;
+}
+.user-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.role-badge {
+  font-size: 0.7rem;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+.menu-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: 220px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  padding: 6px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  animation: menu-up 0.12s ease-out;
+}
+.menu-head {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.menu-pop button {
+  background: transparent;
+  color: var(--text);
+  border: none;
+  text-align: left;
+  padding: 10px;
+  border-radius: 8px;
+}
+.menu-pop button:hover,
+.menu-pop button:focus-visible {
+  background: var(--hover);
+}
+
+/* タブ：折り返さず横スクロール（下線で現在地） */
+.main-tabs,
+.sub-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.main-tabs::-webkit-scrollbar,
+.sub-tabs::-webkit-scrollbar {
+  display: none;
+}
+.main-tabs {
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+}
+.main-tabs .tab {
+  border: none;
+  border-radius: 8px 8px 0 0;
+  border-bottom: 3px solid transparent;
+  padding: 8px 14px;
+  white-space: nowrap;
+  color: var(--muted);
+  background: transparent;
+}
+.main-tabs .tab.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+  background: transparent;
+}
+.sub-tabs .tab {
+  white-space: nowrap;
+  flex: none;
+}
+.admin-head {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.admin-head .sub-tabs {
+  min-width: 0;
+}
+
+/* ---------- 週・月の移動 ---------- */
+.pnav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.pnav-main {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.pnav-arrow {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  font-size: 1.4rem;
+  line-height: 1;
+  flex: none;
+}
+.pnav-arrow:hover {
+  background: var(--hover);
+}
+.pnav-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  min-width: 0;
+}
+.pnav-text {
+  font-size: 1.05rem;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pnav-today {
+  background: transparent;
+  color: var(--primary);
+  border: 1px solid var(--primary);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.8rem;
+  margin-left: 4px;
+  white-space: nowrap;
+}
+.pnav-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+.small-btn,
+a.btn.small-btn {
+  padding: 4px 10px;
+  font-size: 0.85rem;
+}
+.pnav .badge {
+  white-space: nowrap;
+}
+
+/* ---------- お知らせ（右下・数秒で消える） ---------- */
+.toasts {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 30;
+  max-width: 420px;
+  pointer-events: none;
+}
+.toast-item {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  color: #fff;
+  background: #1f2937;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  animation: menu-up 0.15s ease-out;
+  text-align: left;
+  border: none;
+  width: 100%;
+}
+.toast-item.ok {
+  background: #1f7a4d;
+}
+.toast-item.error {
+  background: var(--danger);
+}
+
+/* ---------- 確認・入力ダイアログ ---------- */
+.ui-dialog {
+  max-width: 380px;
+  border-radius: 14px;
+  animation: menu-up 0.15s ease-out;
+}
+.ui-message {
+  color: var(--muted);
+  margin: 0 0 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.ui-dialog .row.end button {
+  min-width: 88px;
+  padding: 8px 14px;
+}
+.ui-dialog textarea {
+  font: inherit;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 80px;
+  resize: vertical;
+}
+
+/* ---------- シフト入力・希望のダイアログ（スマホでは下から出るシート） ---------- */
+.shift-dialog {
+  max-width: 480px;
+  padding: 0;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  max-height: min(92dvh, 760px);
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: menu-up 0.15s ease-out;
+}
+.shift-dialog > :not(.dialog-head):not(.dialog-actions) {
+  margin-left: 16px;
+  margin-right: 16px;
+}
+/* 中身だけスクロールして、見出しとボタンはいつも見える（sticky） */
+.dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 10px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+.dialog-head h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  flex: 1;
+  min-width: 0;
+}
+.icon-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  font-size: 1.2rem;
+  flex: none;
+}
+.icon-btn:hover {
+  background: var(--hover);
+}
+.dialog-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  margin-top: 16px;
+}
+.primary-wide {
+  min-width: 96px;
+  padding: 9px 18px;
+  font-weight: 700;
+}
+.dialog-actions .secondary {
+  padding: 9px 14px;
+}
+button.danger-outline {
+  background: transparent;
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+  padding: 9px 12px;
+}
+button.danger-outline:hover {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+.shift-row {
+  padding-top: 4px;
+}
+.shift-row + .shift-row {
+  padding-top: 12px;
+}
+.row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.row-title {
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.typing-input {
+  width: 100%;
+  font-size: 1.1rem;
+  padding: 10px 12px;
+  margin-top: 4px;
+}
+.pick-group {
+  margin-top: 12px;
+}
+.pick-label {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chips .duties {
+  margin-top: 0;
+}
+.add-split {
+  display: inline-block;
+  margin-top: 12px;
+}
+
+/* 出勤できる／できない の大きな切り替え */
+.seg-big {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.seg-big button {
+  background: transparent;
+  color: var(--text);
+  border: 2px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 8px;
+  font-weight: 700;
+}
+.seg-big button.on.ok {
+  border-color: #2bb673;
+  background: rgba(43, 182, 115, 0.12);
+  color: #1f8a57;
+}
+.seg-big button.on.ng {
+  border-color: var(--danger);
+  background: rgba(229, 72, 77, 0.1);
+  color: var(--danger);
+}
+
+/* ---------- 時間の選択（バーをドラッグ／ボタン／よく使う時間） ---------- */
+.trp {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.trp-display {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-height: 2.2rem;
+}
+.trp-time {
+  font-size: 1.7rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.trp-sep {
+  color: var(--muted);
+  font-size: 1.1rem;
+}
+.trp-len {
+  margin-left: auto;
+  font-size: 0.8rem;
+  color: var(--muted);
+  background: var(--bg);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+.trp-track {
+  position: relative;
+  height: 56px;
+  margin: 0 12px;
+  touch-action: none; /* ドラッグ中に画面がスクロールしないように */
+  cursor: pointer;
+}
+.trp-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 14px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.trp-tick {
+  position: absolute;
+  top: 30px;
+  width: 1px;
+  height: 5px;
+  background: var(--border);
+  transform: translateX(-50%);
+}
+.trp-tick.major {
+  height: 8px;
+  background: var(--muted);
+}
+.trp-tick span {
+  position: absolute;
+  top: 9px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.7rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.trp-fill {
+  position: absolute;
+  top: 14px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--primary);
+  opacity: 0.85;
+}
+.trp-thumb {
+  position: absolute;
+  top: 22px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--primary);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  transform: translate(-50%, -50%);
+  cursor: grab;
+}
+.trp-thumb:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--primary) 40%, transparent);
+  outline-offset: 2px;
+}
+.trp-thumb:active {
+  cursor: grabbing;
+  transform: translate(-50%, -50%) scale(1.1);
+}
+.trp-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.trp-step {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.trp-step .muted {
+  margin-right: 2px;
+  white-space: nowrap;
+}
+.trp-step button {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 8px 0;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.trp-step button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.trp-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.trp-preset {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 5px 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+.trp-preset.on {
+  border-color: var(--primary);
+  background: var(--hover);
+  color: var(--primary);
+}
+.trp-hint {
+  font-size: 0.65rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* ---------- 休み（斜線）の表示 ---------- */
+.chip.off {
+  background: transparent;
+  color: var(--muted);
+  border: 1px dashed var(--muted);
+}
+.month-cell.day-off {
+  background-image: linear-gradient(
+    to bottom right,
+    transparent calc(50% - 1px),
+    color-mix(in srgb, var(--slash) 35%, transparent) calc(50% - 1px),
+    color-mix(in srgb, var(--slash) 35%, transparent) calc(50% + 1px),
+    transparent calc(50% + 1px)
+  );
+}
+table.requests td.slashed {
+  background-image: linear-gradient(
+    to bottom right,
+    transparent calc(50% - 1px),
+    var(--slash) calc(50% - 1px),
+    var(--slash) calc(50% + 1px),
+    transparent calc(50% + 1px)
+  );
+}
+
+/* ---------- スマホ ---------- */
+@media (max-width: 640px) {
+  .backdrop.sheet-menu-backdrop {
+    padding: 0;
+  }
+  .shift-dialog,
+  .ui-dialog {
+    max-width: none;
+    border-radius: 16px 16px 0 0;
+    max-height: 92dvh;
+  }
+  .ui-dialog {
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  }
+  .cell-menu {
+    border-radius: 16px 16px 0 0;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  .trp-time {
+    font-size: 1.45rem;
+  }
+  .trp-step button {
+    font-size: 0.78rem;
+    padding: 8px 0;
+  }
+  .trp-step .muted {
+    font-size: 0.7rem;
+  }
+  .trp-len {
+    margin-left: 0;
+  }
+  .dialog-actions .danger-outline {
+    padding: 9px 8px;
+    font-size: 0.85rem;
+  }
+  .pnav-text {
+    font-size: 0.95rem;
+  }
+  .pnav-arrow {
+    width: 32px;
+    height: 32px;
+  }
+  .user-name {
+    max-width: 7em;
+  }
+  .role-badge {
+    display: none;
+  }
+  .print-btn {
+    display: none;
+  }
+  .pnav {
+    flex-wrap: nowrap;
+  }
+  .pnav-actions {
+    flex: none;
+  }
+  .admin-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .admin-head h2 {
+    display: none;
+  }
+  /* 月表示：時間は省いて名前を全部見せる（タップで週のシフト表へ） */
+  .chip .chip-time {
+    display: none;
+  }
+  .chip {
+    font-size: 0.62rem;
+    padding: 1px 2px;
+    text-overflow: clip;
+  }
+}
+@media (min-width: 641px) {
+  .chip .chip-name::after {
+    content: ' ';
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .trp-thumb {
+    background: var(--surface);
+  }
+  .seg-big button.on.ok {
+    color: #4ade80;
   }
 }
