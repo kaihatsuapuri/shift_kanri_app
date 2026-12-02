@@ -57,9 +57,9 @@ git clone https://github.com/kaihatsuapuri/shift_kanri_app.git && cd shift_kanri
 1. Cloudflare の管理画面 →「Zero Trust」→「Networks」→「Tunnels」→「Create a tunnel」
 2. 種類は「Cloudflared」、名前は `komeda` など
 3. 表示されたインストール用コマンドの中の **長いトークン**（`eyJ...` で始まる文字列）をコピー（※コマンドは実行しなくてOK）
-4. 「Public Hostname」を追加
-   - Subdomain：`komeda`　Domain：`kinesis-jp.com`
-   - Service：Type `HTTP`、URL `shift-kanri:3000`
+4. 「公開アプリケーションを追加」（Public Hostname）
+   - サブドメイン：`komeda`　ドメイン：`kinesis-jp.com`　パス：空のまま
+   - サービス URL：`http://shift-kanri:3000`
 
 （DNS の `komeda` レコードは Cloudflare が自動で作ります。自分で A レコードを作っていたら消してください）
 
@@ -116,7 +116,7 @@ Cloudflare の Tunnels 画面でも「HEALTHY」になります。https://komeda
 docker inspect ridelink-tunnel --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}'
 ```
 
-- `host` と出た場合 → 手順3〜4は不要。Cloudflare の行き先は `HTTP` / `localhost:8081`
+- `host` と出た場合 → 手順3〜4は不要。Cloudflare のサービス URL は `http://localhost:8081`
 - それ以外（例：`ridelink_default`）→ 手順3へ
 
 3. シフト管理をそのネットワークにも入れる設定を作る
@@ -137,7 +137,7 @@ nano docker-compose.override.yml
 docker compose up -d --remove-orphans
 ```
 
-5. Cloudflare の**既存のトンネル**に Public Hostname を追加：`komeda` . `kinesis-jp.com` → `HTTP` / `shift-kanri:3000`
+5. Cloudflare の**既存のトンネル**に「公開アプリケーションを追加」：サブドメイン `komeda`、ドメイン `kinesis-jp.com`、サービス URL `http://shift-kanri:3000`
 
 ---
 

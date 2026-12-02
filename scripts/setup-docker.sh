@@ -147,9 +147,12 @@ fi
 manual() {
   echo
   echo "--- Cloudflare の画面で設定してください ---"
-  info "Zero Trust → Networks → Tunnels → $TUNNEL_CONTAINER が使っているトンネル → Public Hostname を追加"
-  info "  Subdomain / Domain : ${SHIFT_HOSTNAME%%.*} / ${SHIFT_HOSTNAME#*.}"
-  info "  Service            : ${SERVICE%%://*}  /  ${SERVICE#*://}"
+  info "Zero Trust → Networks → Tunnels → $TUNNEL_CONTAINER が使っているトンネル →「公開アプリケーションを追加」（Public Hostname）"
+  info "  サブドメイン : ${SHIFT_HOSTNAME%%.*}"
+  info "  ドメイン     : ${SHIFT_HOSTNAME#*.}"
+  info "  パス         : （空のまま）"
+  info "  サービス URL : $SERVICE"
+  info "  （古い画面で種類と URL が別の欄の場合は、種類 ${SERVICE%%://*} ／ URL ${SERVICE#*://}）"
 }
 
 if [ -z "${CF_API_TOKEN:-}" ] && [ -t 0 ]; then
