@@ -11,6 +11,39 @@ DNS は **`komeda` の A レコード（サーバーの IP）を1つ追加する
 1台のサーバーで複数のサイトを動かすときは、**80番・443番を受ける「リバースプロキシ」が1つだけ**あり、
 それがアクセスされた名前（ホスト名）を見て振り分けます。
 
+## いちばん簡単：すでに Cloudflare Tunnel を使っているサーバー（自動セットアップ）
+
+別のアプリ（例：ridelink）用の Cloudflare Tunnel コンテナがすでに動いているなら、次のコマンドだけで終わります。
+
+```bash
+git clone https://github.com/kaihatsuapuri/shift_kanri_app.git && cd shift_kanri_app
+```
+
+```bash
+./scripts/setup-docker.sh
+```
+
+番号（例：8081）と公開する名前（例：komeda.kinesis-jp.com）を聞かれるので、Enter か入力で答えます。スクリプトが自動で：
+
+1. 既存のトンネルコンテナを見つけて、同じネットワークに入る設定を作る（既存のアプリ側は変更しない）
+2. `.env` を作る（同じトークンで2つ目のトンネルが動かないようにする）
+3. ビルドして起動し、正常に動くまで待つ
+4. トンネルからシフト管理に届くか確認する
+5. **Cloudflare の API トークン**を貼ると、Public Hostname と DNS も自動で設定（貼らなければ、画面で設定する内容を表示）
+
+**API トークンの作り方**（自動設定する場合だけ）：Cloudflare の画面右上のアイコン →「My Profile」→「API Tokens」→「Create Token」→「Create Custom Token」で、次の2つの権限を付けて作ります。
+
+| 種類 | 権限 |
+| --- | --- |
+| Account › Cloudflare Tunnel | Edit |
+| Zone › DNS | Edit（対象ゾーン：kinesis-jp.com） |
+
+自動設定は、既存の行き先（ridelink など）はそのまま残して1つ追加するだけです。
+`komeda` の DNS レコードがすでに別の内容である場合は、上書きせずに何も変更しないで止まります。
+更新するときも、同じコマンドをもう一度実行すれば大丈夫です。
+
+---
+
 ## おすすめ：Cloudflare Tunnel で公開する（ポートを開けない・今の設定に触らない）
 
 ドメインを Cloudflare で管理しているなら、この方法がいちばん簡単です。

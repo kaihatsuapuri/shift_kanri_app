@@ -32,3 +32,4 @@ backup/
 # 秘密の設定（トンネルのトークンなど）
 .env
 docker-compose.override.yml
+.env.bak

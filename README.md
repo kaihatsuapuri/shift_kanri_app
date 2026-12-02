@@ -128,6 +128,7 @@ docker compose up -d
 ```
 
 番号や Cloudflare Tunnel は `.env` で設定します（`.env.example` を参照）。
+すでに Cloudflare Tunnel を使っているサーバーなら、`./scripts/setup-docker.sh` を実行するだけで、起動から公開（Cloudflare の設定）まで自動で行えます。
 すでに別のサービスを Docker で動かしているサーバーで公開する手順は [deploy/DOCKER.md](deploy/DOCKER.md) にあります（Cloudflare Tunnel / Traefik / nginx-proxy / Caddy などのパターン別）。
 
 ## 注意
