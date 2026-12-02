@@ -48,7 +48,16 @@ function clientIp(req) {
 const COLORS = ['#4f8cff', '#ff7a59', '#2bb673', '#b56cff', '#f5b700', '#ff5c8a', '#14b8c4']
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
-const LOGIN_ID_RE = /^[a-zA-Z0-9_.-]{3,32}$/
+// 管理番号（ログインに使う）。数字だけでも英字入り（A001 など）でもよい
+const LOGIN_ID_RE = /^[a-zA-Z0-9_.-]{1,20}$/
+/** 全角英数字・全角ハイフンを半角にし、前後の空白を取る（０１２ → 012） */
+const normalizeNumber = (v) =>
+  typeof v === 'string'
+    ? v
+        .trim()
+        .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+        .replace(/[－ー―‐]/g, '-')
+    : v
 
 export function createApp(db) {
   // ---- helpers ----
@@ -115,9 +124,10 @@ export function createApp(db) {
     if (v.length > 200) throw bad('パスワードが長すぎます')
     return v
   }
-  const loginId = (v) => {
+  const loginId = (raw) => {
+    const v = normalizeNumber(raw)
     if (typeof v !== 'string' || !LOGIN_ID_RE.test(v)) {
-      throw bad('ログインIDは半角英数字（3〜32文字、_ . - 可）にしてください')
+      throw bad('管理番号は数字か英数字（20文字まで、- も可）にしてください')
     }
     return v
   }
@@ -128,10 +138,32 @@ export function createApp(db) {
     db
       .prepare(
         `SELECT id, login_id AS loginId, name, color, kind FROM users
-          WHERE role = 'staff' ORDER BY sort_order, created_at`,
+          WHERE role = 'staff' AND status = 'active' ORDER BY sort_order, created_at`,
       )
       .all()
       .map((r) => ({ ...r }))
+
+  // 本人が登録して、店長の承認を待っている人
+  const pendingRows = () =>
+    db
+      .prepare(
+        `SELECT id, login_id AS loginId, name, created_at AS createdAt FROM users
+          WHERE role = 'staff' AND status = 'pending' ORDER BY created_at`,
+      )
+      .all()
+      .map((r) => ({ ...r }))
+
+  /** 次の管理番号（数字の管理番号の最大＋1。桁数はそろえる。まだなければ 0001） */
+  const nextLoginId = () => {
+    const nums = db
+      .prepare('SELECT login_id FROM users')
+      .all()
+      .map((r) => r.login_id)
+      .filter((v) => /^\d+$/.test(v))
+    if (!nums.length) return '0001'
+    const width = Math.max(4, ...nums.map((v) => v.length))
+    return String(Math.max(...nums.map(Number)) + 1).padStart(width, '0')
+  }
 
   const DUTY_IDS = new Set(DUTIES.map((d) => d.id))
   const duties = (v) => {
@@ -195,13 +227,14 @@ export function createApp(db) {
     if (loginBlocked(ip)) throw new HttpError(429, 'ログイン失敗が多すぎます。しばらくしてから試してください')
     const body = await readJson(req)
     const row = db
-      .prepare('SELECT id, password_hash FROM users WHERE login_id = ?')
-      .get(typeof body.loginId === 'string' ? body.loginId : '')
+      .prepare('SELECT id, password_hash, status FROM users WHERE login_id = ?')
+      .get(typeof body.loginId === 'string' ? normalizeNumber(body.loginId) : '')
     if (!row || typeof body.password !== 'string' || !verifyPassword(body.password, row.password_hash)) {
       recordLoginFailure(ip)
-      throw new HttpError(401, 'ログインIDかパスワードが違います')
+      throw new HttpError(401, '管理番号かパスワードが違います')
     }
     clearLoginFailures(ip)
+    if (row.status === 'pending') throw new HttpError(403, '店長の承認待ちです。承認されるとログインできます')
     const s = createSession(db, row.id)
     res.setHeader('Set-Cookie', sessionCookie(s.token, s.maxAge))
     return { ok: true }
@@ -275,7 +308,7 @@ export function createApp(db) {
       .prepare('SELECT staff_id AS staffId, date FROM cell_marks')
       .all()
       .map((r) => ({ ...r }))
-    return { staff, shifts, requests, notes, locks, marks, ...(isManager ? { settings: loadSettings() } : {}) }
+    return { staff, shifts, requests, notes, locks, marks, ...(isManager ? { settings: loadSettings(), pending: pendingRows(), nextLoginId: nextLoginId() } : {}) }
   })
 
   route('POST', '/api/staff', async (req) => {
@@ -285,13 +318,15 @@ export function createApp(db) {
     const { n: count, mx } = db
       .prepare("SELECT COUNT(*) AS n, COALESCE(MAX(sort_order), 0) AS mx FROM users WHERE role = 'staff'")
       .get()
+    // 管理番号が空欄なら自動で割り振る
+    const number = typeof body.loginId === 'string' && body.loginId.trim() ? loginId(body.loginId) : nextLoginId()
     try {
       db.prepare(
         `INSERT INTO users (id, login_id, name, role, kind, sort_order, color, password_hash)
          VALUES (?, ?, ?, 'staff', ?, ?, ?, ?)`,
       ).run(
         id,
-        loginId(body.loginId),
+        number,
         str(body.name, '名前', 50),
         staffKind(body.kind ?? 'part'),
         mx + 1,
@@ -299,10 +334,50 @@ export function createApp(db) {
         hashPassword(password(body.password)),
       )
     } catch (e) {
-      if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'そのログインIDはすでに使われています')
+      if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'その管理番号はすでに使われています')
       throw e
     }
-    return { id }
+    return { id, loginId: number }
+  })
+
+  // 本人によるスタッフ登録（店長が承認するまでログインできない）
+  const registerTries = new Map()
+  route('POST', '/api/register', async (req) => {
+    if (!hasUsers()) throw new HttpError(409, '先に店長のアカウントを作成してください')
+    // 同じ接続元からの大量登録を防ぐ（1時間に5件まで）
+    const ip = clientIp(req)
+    const now = Date.now()
+    const recent = (registerTries.get(ip) ?? []).filter((t) => now - t < 3600_000)
+    if (recent.length >= 5) throw new HttpError(429, '登録が多すぎます。しばらくしてから試してください')
+    const body = await readJson(req)
+    const number = loginId(body.loginId)
+    const name = str(body.name, '名前', 50)
+    const pw = password(body.password)
+    const { n: count, mx } = db
+      .prepare("SELECT COUNT(*) AS n, COALESCE(MAX(sort_order), 0) AS mx FROM users WHERE role = 'staff'")
+      .get()
+    try {
+      db.prepare(
+        `INSERT INTO users (id, login_id, name, role, kind, sort_order, color, password_hash, status)
+         VALUES (?, ?, ?, 'staff', 'part', ?, ?, ?, 'pending')`,
+      ).run(randomUUID(), number, name, mx + 1, COLORS[count % COLORS.length], hashPassword(pw))
+    } catch (e) {
+      if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'その管理番号はすでに使われています。店長に確認してください')
+      throw e
+    }
+    registerTries.set(ip, [...recent, now])
+    return { ok: true }
+  })
+
+  // 本人登録の承認（区分も決める）。却下は DELETE /api/staff/:id
+  route('POST', '/api/staff/:id/approve', async (req, _res, p) => {
+    requireManager(req)
+    const body = await readJson(req)
+    const r = db
+      .prepare("UPDATE users SET status = 'active', kind = ? WHERE id = ? AND role = 'staff' AND status = 'pending'")
+      .run(staffKind(body.kind ?? 'part'), p.id)
+    if (!r.changes) throw new HttpError(404, '承認待ちのスタッフが見つかりません')
+    return { ok: true }
   })
 
   // 名前・区分の変更

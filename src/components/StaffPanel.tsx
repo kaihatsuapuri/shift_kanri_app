@@ -13,19 +13,26 @@ export function StaffPanel({ data }: { data: AppData }) {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const ok = await data.addStaff({ name: name.trim(), loginId: loginId.trim(), password, kind })
-    if (ok) {
-      alert(`${name} さんを追加しました。\nログインID: ${loginId}\n初期パスワードを本人に伝えてください。`)
+    const assigned = await data.addStaff({ name: name.trim(), loginId: loginId.trim(), password, kind })
+    if (assigned) {
+      alert(`${name} さんを追加しました。\n管理番号: ${assigned}\n管理番号と初期パスワードを本人に伝えてください。`)
       setName('')
       setLoginId('')
       setPassword('')
     }
   }
 
+  const pending = data.pending ?? []
+
   return (
     <div className="staff-page">
-      <section className="panel">
+      {pending.length > 0 && <PendingList data={data} />}
+      <section className="panel add-panel">
         <h2>スタッフを追加</h2>
+        <p className="muted small">
+          管理番号は店長が決めて入力できます。<b>空欄なら自動で割り振ります</b>（次は {data.nextLoginId ?? '0001'}）。
+          スタッフ本人がログイン画面の「はじめての方」から登録することもできます（店長の承認が必要）。
+        </p>
         <form onSubmit={submit} className="stack">
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="名前（シフト表に出る名前）" aria-label="スタッフ名" required />
           <select value={kind} onChange={(e) => setKind(e.target.value as Staff['kind'])} aria-label="区分">
@@ -35,10 +42,9 @@ export function StaffPanel({ data }: { data: AppData }) {
           <input
             value={loginId}
             onChange={(e) => setLoginId(e.target.value)}
-            placeholder="ログインID（半角英数字）"
-            aria-label="ログインID"
+            placeholder={`管理番号（空欄なら自動：${data.nextLoginId ?? '0001'}）`}
+            aria-label="管理番号"
             autoCapitalize="none"
-            required
           />
           <input
             value={password}
@@ -74,7 +80,7 @@ export function StaffPanel({ data }: { data: AppData }) {
                 </span>
                 <span className="grow">
                   {s.name}
-                  <span className="muted small"> @{s.loginId}</span>
+                  <span className="muted small"> No.{s.loginId}</span>
                 </span>
                 <select
                   value={s.kind}
@@ -119,5 +125,43 @@ export function StaffPanel({ data }: { data: AppData }) {
         )}
       </section>
     </div>
+  )
+}
+
+/** 本人が登録して承認を待っている人 */
+function PendingList({ data }: { data: AppData }) {
+  const [kinds, setKinds] = useState<Record<string, Staff['kind']>>({})
+  return (
+    <section className="panel pending-panel">
+      <h2>承認待ち（{data.pending!.length}人）</h2>
+      <p className="muted small">スタッフ本人がログイン画面から登録しました。知っている人か確認してから承認してください。</p>
+      <ul className="staff-list">
+        {data.pending!.map((p) => (
+          <li key={p.id}>
+            <span className="grow">
+              {p.name}
+              <span className="muted small"> No.{p.loginId}・{p.createdAt.slice(5, 16).replace('-', '/')} 登録</span>
+            </span>
+            <select
+              value={kinds[p.id] ?? 'part'}
+              onChange={(e) => setKinds({ ...kinds, [p.id]: e.target.value as Staff['kind'] })}
+              aria-label={`${p.name} の区分`}
+            >
+              <option value="part">アルバイト</option>
+              <option value="employee">社員</option>
+            </select>
+            <button onClick={() => data.approveStaff(p.id, kinds[p.id] ?? 'part')}>承認</button>
+            <button
+              className="link danger"
+              onClick={() => {
+                if (confirm(`${p.name}（No.${p.loginId}）の登録を却下しますか？`)) data.removeStaff(p.id)
+              }}
+            >
+              却下
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

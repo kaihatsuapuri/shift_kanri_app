@@ -12,6 +12,10 @@ type Data = {
   marks: CellMark[]
   /** AIシフト提案の設定（店長にだけ届く） */
   settings?: Settings
+  /** 本人が登録して承認を待っている人（店長にだけ届く） */
+  pending?: { id: string; loginId: string; name: string; createdAt: string }[]
+  /** 次に自動で割り振る管理番号（店長にだけ届く） */
+  nextLoginId?: string
 }
 const EMPTY: Data = { staff: [], shifts: [], requests: [], notes: [], locks: [], marks: [] }
 
@@ -64,8 +68,15 @@ export function useAppData(onError: (msg: string) => void) {
     }
     return {
       reload,
-      addStaff: (s: { name: string; loginId: string; password: string; kind: Staff['kind'] }) =>
-        run(() => api('POST', '/staff', s)),
+      /** スタッフを追加。管理番号が空欄なら自動で割り振られる。割り振られた番号を返す（失敗なら null） */
+      addStaff: async (s: { name: string; loginId: string; password: string; kind: Staff['kind'] }) => {
+        let assigned: string | null = null
+        const ok = await run(async () => {
+          assigned = (await api<{ loginId: string }>('POST', '/staff', s)).loginId
+        })
+        return ok ? assigned : null
+      },
+      approveStaff: (id: string, kind: Staff['kind']) => run(() => api('POST', `/staff/${id}/approve`, { kind })),
       updateStaff: (id: string, patch: Partial<Pick<Staff, 'name' | 'kind'>>) =>
         run(() => api('PATCH', `/staff/${id}`, patch)),
       setSkill: (id: string, position: string, level: number | null) =>

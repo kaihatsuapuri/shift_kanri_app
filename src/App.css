@@ -230,6 +230,25 @@ button.link.danger {
   margin-top: 16px;
 }
 
+.auth-switch {
+  margin-top: 10px;
+  align-self: center;
+}
+
+.pending-panel {
+  border-color: #f59e0b;
+  background: color-mix(in srgb, #f59e0b 7%, var(--surface));
+  margin-bottom: 16px;
+}
+
+.staff-page:has(.pending-panel) {
+  flex-wrap: wrap;
+}
+
+.staff-page > .pending-panel {
+  flex-basis: 100%;
+}
+
 /* ---------- staff page ---------- */
 .staff-page {
   display: flex;
@@ -237,7 +256,7 @@ button.link.danger {
   align-items: flex-start;
 }
 
-.staff-page > .panel:first-child {
+.staff-page > .add-panel {
   width: 300px;
   flex-shrink: 0;
 }
@@ -247,7 +266,7 @@ button.link.danger {
     flex-direction: column;
     align-items: stretch;
   }
-  .staff-page > .panel:first-child {
+  .staff-page > .add-panel {
     width: auto;
   }
 }

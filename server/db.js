@@ -99,6 +99,10 @@ export function openDb(file) {
     // そのシフトで入るポジション（キッチン等）。空なら未指定
     db.exec("ALTER TABLE shifts ADD COLUMN position TEXT NOT NULL DEFAULT ''")
   }
+  if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'status')) {
+    // active: 使える / pending: 本人が登録して店長の承認待ち
+    db.exec("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
+  }
   if (!db.prepare('PRAGMA table_info(shifts)').all().some((c) => c.name === 'reason')) {
     // AIが提案したときの配置理由（改行区切り）。手で時間を変えたら消す
     db.exec("ALTER TABLE shifts ADD COLUMN reason TEXT NOT NULL DEFAULT ''")
